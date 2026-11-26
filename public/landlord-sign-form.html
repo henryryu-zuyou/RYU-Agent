@@ -188,7 +188,7 @@ const S=[
  ]},
  {id:'s5',no:'5',title:'委託期間與租金撥款帳戶',sub:'租金會撥入此帳戶。',fields:[
   {k:'start',l:'希望起代管日',t:'date',r:1},
-  {k:'years',l:'委託年限（年）',t:'number',r:1,min:2,def:'3',h:'一般為三年，最少 2 年'},
+  {k:'years',l:'委託年限（年）',t:'number',r:1,min:2,def:'3',h:'一般為3年'},
   {k:'bank',l:'銀行',t:'text',r:1,h:'例：國泰世華銀行'},
   {k:'branch',l:'分行',t:'text',r:1,h:'例：林口分行'},
   {k:'acctName',l:'戶名',t:'text',r:1},
@@ -209,7 +209,6 @@ const S=[
   {k:'seaFix',l:'海砂屋處理方式',t:'text',full:1,when:f=>f.seasand==='是'},
   {k:'death',l:'您持有期間，屋內是否發生過非自然死亡事件',t:'radio',o:YN,r:1,full:1},
   {k:'drain',l:'給排水是否正常',t:'radio',o:YN,r:1},
-  {k:'smokeAlarm',l:'有住宅用火災警報器',t:'radio',o:YN},
   {k:'fireFac',l:'有消防設施',t:'radio',o:YN},
   {k:'fireItems',l:'設施項目（可複選）',t:'check',o:['滅火器','自動撒水設備','緩降機','緊急照明設備','偵煙器','火災警報器','室內消防栓','瓦斯警報器','避難方向指示燈','防火門'],full:1,when:f=>f.fireFac==='是'},
   {k:'fireCheck',l:'定期辦理消防安全檢查',t:'radio',o:YN,full:1,when:f=>f.fireFac==='是'},
