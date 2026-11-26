@@ -131,8 +131,8 @@ const FIX=['委託人（屋主）修繕後交屋','委託租寓修繕','其他']
 const FREQ=['月繳','季繳','半年繳','年繳','其他'], PAYER=['屋主','房客'];
 const S=[
  {id:'s1',no:'1',title:'上傳文件（拍照自動填寫）',sub:'先上傳身分證、存摺、權狀／謄本、房屋稅單，系統會自動幫您填入下方資料，之後再請逐項確認。',fields:[
-  {k:'uploads',l:'上傳文件',t:'files',full:1,h:'可直接拍照或選擇照片／PDF，每一項可放多個檔案。標示「📷 自動填寫」的文件會幫您帶入資料。不方便上傳的，之後用 LINE 傳給承辦人也可以。中途離開頁面的話，已選的檔案需要重新選擇（文字內容會保留）。',o:[
-    '身分證正反面（必要）','房屋權狀','建物第一類謄本','最新房屋稅單','存摺封面',
+  {k:'uploads',l:'上傳文件',t:'files',full:1,h:'標示 * 的是必須文件，暫時沒有也可以先送出，之後再補給承辦人。可直接拍照或選擇照片／PDF，每一項可放多個檔案。標示「📷 自動填寫」的文件會幫您帶入資料。不方便上傳的，之後用 LINE 傳給承辦人也可以。中途離開頁面的話，已選的檔案需要重新選擇（文字內容會保留）。',o:[
+    '身分證正反面','房屋權狀','建物第一類謄本','最新房屋稅單','存摺封面',
     '近期水費、電費、瓦斯費帳單','車位權狀或分管協議','公寓大廈規約／管委會規定','其他文件']}
  ]},
  {id:'s2',no:'2',title:'屋主（委託人）基本資料',sub:'會印在合約甲方欄位。',fields:[
@@ -188,7 +188,7 @@ const S=[
  ]},
  {id:'s5',no:'5',title:'委託期間與租金撥款帳戶',sub:'租金會撥入此帳戶。',fields:[
   {k:'start',l:'希望起代管日',t:'date',r:1},
-  {k:'years',l:'委託年限（年）',t:'number',r:1,h:'例：2'},
+  {k:'years',l:'委託年限（年）',t:'number',r:1,min:2,def:'3',h:'一般為三年，最少 2 年'},
   {k:'bank',l:'銀行',t:'text',r:1,h:'例：國泰世華銀行'},
   {k:'branch',l:'分行',t:'text',r:1,h:'例：林口分行'},
   {k:'acctName',l:'戶名',t:'text',r:1},
@@ -209,7 +209,10 @@ const S=[
   {k:'seaFix',l:'海砂屋處理方式',t:'text',full:1,when:f=>f.seasand==='是'},
   {k:'death',l:'您持有期間，屋內是否發生過非自然死亡事件',t:'radio',o:YN,r:1,full:1},
   {k:'drain',l:'給排水是否正常',t:'radio',o:YN,r:1},
-  {k:'fire',l:'消防設施（可複選）',t:'check',o:['滅火器','住宅用火災警報器','灑水設備','緩降機','無']},
+  {k:'smokeAlarm',l:'有住宅用火災警報器',t:'radio',o:YN},
+  {k:'fireFac',l:'有消防設施',t:'radio',o:YN},
+  {k:'fireItems',l:'設施項目（可複選）',t:'check',o:['滅火器','自動撒水設備','緩降機','緊急照明設備','偵煙器','火災警報器','室內消防栓','瓦斯警報器','避難方向指示燈','防火門'],full:1,when:f=>f.fireFac==='是'},
+  {k:'fireCheck',l:'定期辦理消防安全檢查',t:'radio',o:YN,full:1,when:f=>f.fireFac==='是'},
   {k:'mgmt',l:'是否有公寓大廈管理費',t:'radio',o:HAS,full:1},
   {k:'mgmtFee',l:'管理費金額（元）',t:'number',when:f=>f.mgmt==='有'},
   {k:'mgmtFreq',l:'繳納頻率',t:'select',o:FREQ,when:f=>f.mgmt==='有'},
@@ -264,6 +267,8 @@ const S=[
 /* ---------- helpers ---------- */
 // 上傳格（依 uploads 選項順序）→ 可自動填寫的文件類型
 const DOCMAP={0:'id',1:'deed',2:'deed',3:'tax',4:'passbook'};
+// 必須文件（身分證、權狀、房屋稅單、存摺、水電瓦斯帳單）：只標 * 提醒，沒上傳仍可送出
+const REQDOC=new Set([0,1,3,4,5]);
 const $=s=>document.querySelector(s);
 const has=(v,x)=>Array.isArray(v)&&v.includes(x);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -290,14 +295,14 @@ function fieldHTML(f){
   const hint=f.h?`<span class="hint">${esc(f.h)}</span>`:'';
   let ctl='';
   if(['text','tel','email','date','number'].includes(f.t))
-    ctl=`<input id="${f.k}" name="${f.k}" type="${f.t}"${f.t==='number'?' inputmode="decimal" min="0" step="'+(f.step||'1')+'"':''}>`;
+    ctl=`<input id="${f.k}" name="${f.k}" type="${f.t}"${f.t==='number'?' inputmode="decimal" min="'+(f.min??0)+'" step="'+(f.step||'1')+'"':''}${f.def?' value="'+esc(f.def)+'"':''}>`;
   else if(f.t==='textarea') ctl=`<textarea id="${f.k}" name="${f.k}"></textarea>`;
   else if(f.t==='select') ctl=`<select id="${f.k}" name="${f.k}"><option value="">請選擇</option>${f.o.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`;
   else if(f.t==='radio'||f.t==='check'){
     const ty=f.t==='radio'?'radio':'checkbox';
     ctl=`<div class="opts" id="${f.k}">${f.o.map(o=>`<label><input type="${ty}" name="${f.k}" value="${esc(o)}">${esc(o)}</label>`).join('')}</div>`;
   } else if(f.t==='files'){
-    return `<div class="f full" data-k="${f.k}"><label class="l">${esc(f.l)}</label>${hint}<div class="slots">${f.o.map((o,i)=>`<div class="slot" data-slot="${i}"><span class="sl">${esc(o)}${DOCMAP[i]?' <em class="tag">📷 自動填寫</em>':''}</span><label class="pick">＋ 選擇檔案<input type="file" multiple accept="image/*,application/pdf" data-slot="${i}"></label><ul></ul><div class="ocr" hidden></div></div>`).join('')}</div></div>`;
+    return `<div class="f full" data-k="${f.k}"><label class="l">${esc(f.l)}</label>${hint}<div class="slots">${f.o.map((o,i)=>`<div class="slot" data-slot="${i}"><span class="sl">${esc(o)}${REQDOC.has(i)?'<span class="req">*</span>':''}${DOCMAP[i]?' <em class="tag">📷 自動填寫</em>':''}</span><label class="pick">＋ 選擇檔案<input type="file" multiple accept="image/*,application/pdf" data-slot="${i}"></label><ul></ul><div class="ocr" hidden></div></div>`).join('')}</div></div>`;
   } else if(f.t==='rep'){
     return `<div class="rep f" data-k="${f.k}"><label class="l">${esc(f.l)}${req}</label>${hint}
       <div class="rows"></div><div><button type="button" class="btn sec small" data-add="${f.k}">＋ 新增一列</button></div>
@@ -473,7 +478,7 @@ function read(){
 }
 function write(d){
   for(const f of ALL){
-    const v=d[f.k]; if(v==null) continue;
+    const v=d[f.k]; if(v==null||(v===''&&f.def)) continue; // 舊草稿空值不蓋掉預設值
     if(f.t==='files') continue;
     if(f.t==='rep'){ form.querySelector(`[data-k="${f.k}"] .rows`).innerHTML=''; v.forEach(r=>addRow(f.k,r)); }
     else if(f.t==='radio'||f.t==='check'){ form.querySelectorAll(`input[name="${f.k}"]`).forEach(i=>i.checked=f.t==='radio'?i.value===v:has(v,i.value)); }
@@ -502,12 +507,14 @@ function validate(d){
   for(const f of ALL){
     if(!visible(f,d))continue;
     const el=form.querySelector(`[data-k="${f.k}"]`);
+    if(f.min!=null) el.querySelector('.errmsg').textContent='尚未填寫';
     if(f.r&&!filled(f,d)){el.classList.add('bad');errs.push([f,`第 ${f.sec.no} 區｜${f.l||f.o[0]}`]);continue;}
     if(f.chk==='id'&&d[f.k]){
       const ok=twIdOk(d[f.k]);
       if(ok===false){el.classList.add('bad');el.querySelector('.errmsg').textContent='檢查碼不正確，請再確認一次';errs.push([f,`第 ${f.sec.no} 區｜身分證字號／統編檢查碼不正確`]);}
       else el.querySelector('.errmsg').textContent='尚未填寫';
     }
+    if(f.min!=null&&d[f.k]!==''&&+d[f.k]<f.min){el.classList.add('bad');el.querySelector('.errmsg').textContent=`最少 ${f.min}`;errs.push([f,`第 ${f.sec.no} 區｜${f.l}最少 ${f.min}`]);}
     if(f.t==='email'&&d[f.k]&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d[f.k])){el.classList.add('bad');el.querySelector('.errmsg').textContent='Email 格式不正確';errs.push([f,`第 ${f.sec.no} 區｜Email 格式不正確`]);}
   }
   return errs;
@@ -530,7 +537,7 @@ function build(d,errs=[]){
     }
     if(sec.length) lines.push(`■ ${s.no}. ${s.title}`,...sec,'');
   }
-  const miss=FSLOTS.filter((o,i)=>!(UP[i]||[]).length&&!/其他/.test(o));
+  const miss=FSLOTS.map((o,i)=>!(UP[i]||[]).length&&!/其他/.test(o)?o+(REQDOC.has(i)?'（必須）':''):'').filter(Boolean);
   if(miss.length) lines.push('※ 未在表單上傳的文件（請另用 LINE 傳送）：'+miss.join('、'));
   if(errs.length) lines.push('※ 未填或需確認的欄位：'+errs.map(e=>e[1]).join('、'));
   return lines.join('\n');
@@ -571,7 +578,9 @@ function notify(body){
 $('#gen').onclick=async()=>{
   if(sending)return;
   const d=refresh(),errs=validate(d);
-  const summary=build(d,errs); $('#out').value=summary;
+  const summary=build(d,errs);
+  // 必須文件沒上傳只提醒（列在送出結果上方、通知承辦人），不擋送出
+  const docMiss=FSLOTS.map((o,i)=>REQDOC.has(i)&&!(UP[i]||[]).length?[null,`第 1 區｜未上傳：${o}`]:null).filter(Boolean); $('#out').value=summary;
   const base={name:d.name,phone:d.phone,address:[d.city,d.dist,d.addr].filter(Boolean).join('')};
   if(sentOnce&&!confirm('這份資料已經送出過，確定要再送一次嗎？'))return;
   const btn=$('#gen'),prog=$('#prog'); sending=true; btn.disabled=true;
@@ -586,15 +595,17 @@ $('#gen').onclick=async()=>{
       catch(e){ fails.push(f.name); }
     }
     notify({...base,fileCount:jobs.length-fails.length,failCount:fails.length,folderUrl:init.folderUrl,
-      missing:errs.map(e=>e[1].replace(/^第 \d+ 區｜/,'')).join('、')});
+      missing:[...errs,...docMiss].map(e=>e[1].replace(/^第 \d+ 區｜/,'')).join('、')});
     sentOnce=true;
+    // 送出成功就清掉這台裝置的草稿：避免屋主重開以為沒送出、共用裝置看到上一位資料
+    clearTimeout(t); try{localStorage.removeItem(KEY);}catch(e){} savedAt=0; $('#resume').hidden=true;
     msg=`<b>已送出 ✓</b> 承辦人已收到您的資料${jobs.length?`與 ${jobs.length-fails.length} 個檔案`:''}，謝謝您！`+
       (fails.length?`<br>以下檔案上傳失敗，請改用 LINE 傳給承辦人：${fails.map(esc).join('、')}`:'');
   }catch(e){
     notify({...base,status:'failed',error:String(e&&e.message||e)});
     msg=`<b>送出失敗</b>（${esc(e.message||e)}）。已通知承辦人，會再與您聯絡。您也可以稍後再按一次送出，或按下方「複製內容」貼到 LINE 傳給承辦人，文件也請一併用 LINE 傳送。`;
   }finally{ sending=false; btn.disabled=false; refresh(); }
-  showErrors(errs);
+  showErrors([...errs,...docMiss]);
   $('#sentMsg').innerHTML=msg; $('#result').style.display='block';
   $('#result').scrollIntoView({behavior:'smooth'});
 };
