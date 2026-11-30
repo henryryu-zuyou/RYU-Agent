@@ -118,6 +118,13 @@ export default function Home() {
           desc: "輸入契約條件，算出收租與撥款時間，產生給屋主的說明",
           isPublic: true,
         },
+        {
+          href: "/tools/compare-admin",
+          icon: "📈",
+          title: "代管 vs 包租 收益試算",
+          desc: "調整租金與滿房率，產生給屋主看的試算連結",
+          external: true, // route handler 回傳 HTML，整頁開啟
+        },
       ],
     },
     {

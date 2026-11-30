@@ -9,6 +9,7 @@ export const config = {
     "/links/:path*",
     "/listing/:path*",
     "/daiguan/guide",
+    "/tools/compare-admin",
     "/scrm/:path*",
     "/api/houses/:path*",
     "/api/listing-fill/:path*",
