@@ -154,6 +154,58 @@ export function validateContract(f: ContractFields, images: ContractImages): str
   return missing;
 }
 
+// ---------- 遠端簽署 ----------
+
+export type SignRole = "lessor" | "lessee";
+export type PartyInfo = { id: string; addr: string; phone: string };
+export type SignAudit = Partial<Record<SignRole, { signedAt: string; ip: string } | null>>;
+
+export const ROLE_LABEL: Record<SignRole, string> = { lessor: "甲方（出租人）", lessee: "乙方（承租人）" };
+
+// 各方要自己簽／拍的影像
+export const ROLE_IMAGE_KEYS: Record<SignRole, ContractImageKey[]> = {
+  lessor: ["sigLessor", "idLessorFront", "idLessorBack"],
+  lessee: ["sigReview", "sigLessee", "idLesseeFront", "idLesseeBack"],
+};
+
+// 雙方個資（遠端簽署時由各方自己填，管理端可留空）
+export const PARTY_KEYS: Record<SignRole, { id: keyof ContractFields; addr: keyof ContractFields; phone: keyof ContractFields }> = {
+  lessor: { id: "lessorId", addr: "lessorAddr", phone: "lessorPhone" },
+  lessee: { id: "lesseeId", addr: "lesseeAddr", phone: "lesseePhone" },
+};
+const PERSONAL = new Set<keyof ContractFields>(["lessorId", "lessorAddr", "lessorPhone", "lesseeId", "lesseeAddr", "lesseePhone"]);
+
+// 建立遠端簽署連結前要填好的（不含雙方身分證字號／地址／電話）
+export function validateRemoteFields(f: ContractFields): string[] {
+  const missing = REQUIRED.filter(([k]) => !PERSONAL.has(k) && !String(f[k] || "").trim()).map(([, label]) => label);
+  if (f.payMethod === "轉帳" && (!f.bankName.trim() || !f.bankAccount.trim())) missing.push("轉帳銀行與帳號");
+  if (f.payMethod === "其他" && !f.payOther.trim()) missing.push("其他付款方式說明");
+  return missing;
+}
+
+// 身分證字號／居留證號：1 英文字＋第 2 碼英文或數字＋8 碼數字
+export const ID_PATTERN = /^[A-Z][A-Z0-9]\d{8}$/;
+
+export function validateParty(info: PartyInfo): string[] {
+  const out: string[] = [];
+  if (!ID_PATTERN.test(info.id.trim().toUpperCase())) out.push("身分證字號（格式不正確）");
+  if (!info.addr.trim()) out.push("戶籍住址");
+  if (!/^[0-9+\-()# ]{8,20}$/.test(info.phone.trim())) out.push("聯絡電話");
+  return out;
+}
+
+// A123456789 → A12****789（遠端預覽時遮住對方的身分證字號）
+export function maskId(id: string): string {
+  const s = String(id || "");
+  return s.length >= 7 ? s.slice(0, 3) + "****" + s.slice(-3) : s;
+}
+
+export function applyParty(f: ContractFields, role: SignRole, info: PartyInfo | null | undefined): ContractFields {
+  if (!info) return f;
+  const k = PARTY_KEYS[role];
+  return { ...f, [k.id]: info.id.trim().toUpperCase(), [k.addr]: info.addr.trim(), [k.phone]: info.phone.trim() };
+}
+
 // ---------- 契約 HTML ----------
 
 const esc = (s: string) =>
@@ -207,6 +259,8 @@ export const CONTRACT_CSS = `
 .pc .sig.placeholder{display:inline-block;width:160px;height:40px;border-bottom:1px solid #333;color:#bbb;font-size:11px;vertical-align:bottom}
 .pc .parties{margin-top:24px}
 .pc .party{margin-bottom:16px}
+.pc .audit{margin-top:14px;font-size:11px;color:#555;line-height:1.6}
+.pc .audit ul{margin:0 0 0 1.2em}
 .pc .ids{page-break-before:always;break-before:page}
 .pc .idrow{display:flex;gap:12px;margin:8px 0 18px}
 .pc .idrow div{flex:1;text-align:center;font-size:12px;color:#444}
@@ -214,7 +268,16 @@ export const CONTRACT_CSS = `
 .pc .id.placeholder{display:flex;align-items:center;justify-content:center;height:140px;border:1px dashed #bbb;color:#bbb}
 `;
 
-export function contractBodyHtml(f: ContractFields, images: ContractImages = {}): string {
+function auditHtml(f: ContractFields, audit?: SignAudit): string {
+  if (!audit || (!audit.lessor && !audit.lessee)) return "";
+  const line = (role: SignRole, name: string) => {
+    const a = audit[role];
+    return a ? `<li>${ROLE_LABEL[role]} ${esc(name)}：${esc(a.signedAt)}（台北時間）透過專屬連結簽署${a.ip ? `，IP ${esc(a.ip)}` : ""}</li>` : "";
+  };
+  return `<div class="audit"><p>電子簽署紀錄：</p><ul>${line("lessor", f.lessorName)}${line("lessee", f.lesseeName)}</ul></div>`;
+}
+
+export function contractBodyHtml(f: ContractFields, images: ContractImages = {}, audit?: SignAudit): string {
   const { cycle, months, periods } = contractSummary(f);
   const pay =
     f.payMethod === "現金"
@@ -325,6 +388,7 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {})
 <p>聯絡電話：${v(f.lesseePhone)}</p>
 </div>
 <p>簽約日期：中華民國 ${v(roc(f.signDate))}</p>
+${auditHtml(f, audit)}
 </div>
 
 <div class="ids">
@@ -338,6 +402,6 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {})
 }
 
 // 給 Apps Script 轉 PDF 的完整文件
-export function contractDocumentHtml(f: ContractFields, images: ContractImages): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm 16mm}body{margin:0}${CONTRACT_CSS}</style></head><body>${contractBodyHtml(f, images)}</body></html>`;
+export function contractDocumentHtml(f: ContractFields, images: ContractImages, audit?: SignAudit): string {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm 16mm}body{margin:0}${CONTRACT_CSS}</style></head><body>${contractBodyHtml(f, images, audit)}</body></html>`;
 }

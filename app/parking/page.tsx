@@ -21,6 +21,7 @@ import {
   type Payment,
   type Period,
 } from "@/lib/parking";
+import { RemoteLinks, type RemoteRec } from "@/components/parking-remote-links";
 
 type ContractRec = { id: string; leaseId: string; signDate: string; pdfUrl: string; folderUrl: string };
 
@@ -42,6 +43,7 @@ export default function ParkingPage() {
   const [leases, setLeases] = useState<Lease[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [contracts, setContracts] = useState<ContractRec[]>([]);
+  const [remotes, setRemotes] = useState<RemoteRec[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -61,6 +63,7 @@ export default function ParkingPage() {
         setLeases(d.data.leases);
         setPayments(d.data.payments);
         setContracts(d.data.contracts || []);
+        setRemotes(d.data.remotes || []);
         setError("");
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
@@ -68,6 +71,22 @@ export default function ParkingPage() {
   }, []);
 
   useEffect(load, [load]);
+
+  const remoteAction = async (action: "cancel" | "finalize", r: RemoteRec) => {
+    try {
+      const res = await fetch("/api/parking/remote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id: r.id }),
+      });
+      const d = await res.json();
+      if (!d.ok) throw new Error(d.error || "操作失敗");
+      flash(action === "cancel" ? `已作廢 ${r.id}` : `契約已產生 ${d.data.id || ""}`);
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -280,6 +299,8 @@ export default function ParkingPage() {
           lease={selected}
           payments={payments}
           contracts={contracts.filter(c => c.leaseId === selected.id)}
+          remotes={remotes.filter(r => r.leaseId === selected.id && (r.status === "待簽署" || r.status === "待產生契約"))}
+          onRemoteAction={remoteAction}
           today={today}
           onClose={() => setSelectedId(null)}
           onEdit={() => setEditing({ ...selected })}
@@ -317,10 +338,43 @@ function StatusBadge({ status, end, today }: { status: LeaseStatus; end: string;
 
 // ---------- 單筆詳情 ----------
 
+function RemoteBox({ r, today, onAction }: { r: RemoteRec; today: string; onAction: (a: "cancel" | "finalize", r: RemoteRec) => Promise<void> }) {
+  const [busy, setBusy] = useState("");
+  const run = async (a: "cancel" | "finalize") => {
+    if (a === "cancel" && !confirm(`作廢遠端簽署 ${r.id}？\n兩個連結會失效，已上傳的簽名與身分證照片會移到垃圾桶。`)) return;
+    setBusy(a);
+    try {
+      await onAction(a, r);
+    } finally {
+      setBusy("");
+    }
+  };
+  const expired = r.status === "待簽署" && r.expiresAt < today;
+  return (
+    <div className="mt-3 bg-blue-50 border border-blue-100 rounded-lg p-2.5">
+      <div className="flex items-center justify-between gap-2 text-xs mb-2">
+        <span className="text-gray-700">
+          🔗 遠端簽署 {r.id}　<b className={expired ? "text-red-600" : "text-blue-700"}>{expired ? "連結已過期" : r.status}</b>
+          <span className="text-gray-400">　到期 {r.expiresAt}</span>
+        </span>
+        <span className="flex gap-2">
+          {r.status === "待產生契約" && (
+            <button onClick={() => run("finalize")} disabled={!!busy} className="text-blue-600 underline disabled:opacity-40">{busy === "finalize" ? "產生中…" : "重新產生契約"}</button>
+          )}
+          <button onClick={() => run("cancel")} disabled={!!busy} className="text-red-600 underline disabled:opacity-40">{busy === "cancel" ? "作廢中…" : "作廢"}</button>
+        </span>
+      </div>
+      <RemoteLinks rec={r} compact />
+    </div>
+  );
+}
+
 function Detail({
   lease: l,
   payments,
   contracts,
+  remotes,
+  onRemoteAction,
   today,
   onClose,
   onEdit,
@@ -331,6 +385,8 @@ function Detail({
   lease: Lease;
   payments: Payment[];
   contracts: ContractRec[];
+  remotes: RemoteRec[];
+  onRemoteAction: (action: "cancel" | "finalize", r: RemoteRec) => Promise<void>;
   today: string;
   onClose: () => void;
   onEdit: () => void;
@@ -386,9 +442,12 @@ function Detail({
       <div className="mb-4 border border-gray-200 rounded-lg p-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold text-gray-800 text-sm">契約</h3>
-          <Link href={`/parking/contract/${l.id}`} className="text-xs bg-emerald-600 text-white rounded px-3 py-1.5">📝 {contracts.length ? "再簽一份（續約）" : "產生契約、現場簽名"}</Link>
+          <Link href={`/parking/contract/${l.id}`} className="text-xs bg-emerald-600 text-white rounded px-3 py-1.5">📝 {contracts.length ? "再簽一份（續約）" : "產生契約（現場／遠端簽署）"}</Link>
         </div>
-        {contracts.length === 0 && <p className="text-xs text-gray-500 mt-2">尚未簽約</p>}
+        {remotes.map(r => (
+          <RemoteBox key={r.id} r={r} today={today} onAction={onRemoteAction} />
+        ))}
+        {contracts.length === 0 && remotes.length === 0 && <p className="text-xs text-gray-500 mt-2">尚未簽約</p>}
         {contracts.map(c => (
           <div key={c.id} className="flex items-center justify-between text-xs text-gray-600 mt-2">
             <span>{c.id}　簽約日 {c.signDate}</span>

@@ -8,6 +8,13 @@
  *
  * my-portal 從伺服器端 POST JSON：{ token, action, ... }
  *   action = list | createLease | updateLease | deleteLease | addPayment | deletePayment | saveContract
+ *          （遠端簽署人的連結權杖用 signToken 傳，避免跟 API token 撞名）
+ *          | createRemote | getRemote | submitRemote | finalizeRemote | cancelRemote | getRemotePdf
+ *
+ * 遠端簽署（「遠端簽署」分頁）：my-portal 建立一筆待簽契約＋甲乙方各一組隨機連結權杖；
+ * 雙方各自用連結簽名、上傳身分證（影像先存進「車位契約/待簽_R00x…」資料夾），
+ * 兩方都簽完 → my-portal 組好 HTML 呼叫 finalizeRemote 轉 PDF、資料夾改名成正式契約編號。
+ * 契約完成或作廢後，列上的身分證字號／地址／電話會清掉（PDF 內仍有）。
  *
  * 契約：saveContract 把 my-portal 組好的契約 HTML 轉成 PDF，連同簽名／身分證影像
  * 存到雲端硬碟「車位契約」資料夾（每份契約一個子資料夾），並在「契約紀錄」分頁記一列。
@@ -26,6 +33,7 @@ const LEASE_SHEET = '車位租約';
 const PAYMENT_SHEET = '繳費紀錄';
 const LOG_SHEET = '異動紀錄';
 const CONTRACT_SHEET = '契約紀錄';
+const REMOTE_SHEET = '遠端簽署';
 const CONTRACT_ROOT_FOLDER = '車位契約';
 
 // [程式用 key, 試算表標題]
@@ -80,6 +88,33 @@ const CONTRACT_COLS = [
   ['createdAt', '建立時間'],
 ];
 
+const REMOTE_COLS = [
+  ['id', '簽署編號'],
+  ['leaseId', '租約編號'],
+  ['status', '狀態'],
+  ['lessorName', '甲方'],
+  ['lesseeName', '乙方'],
+  ['spot', '車位編號'],
+  ['lessorToken', '甲方權杖'],
+  ['lesseeToken', '乙方權杖'],
+  ['lessorSignedAt', '甲方簽署時間'],
+  ['lesseeSignedAt', '乙方簽署時間'],
+  ['expiresAt', '連結到期'],
+  ['contractId', '契約編號'],
+  ['pdfFileId', 'PDF 檔案ID'],
+  ['folderId', '資料夾ID'],
+  ['fields', '契約欄位(JSON)'],
+  ['lessorInfo', '甲方填寫(JSON)'],
+  ['lesseeInfo', '乙方填寫(JSON)'],
+  ['files', '影像檔案(JSON)'],
+  ['createdAt', '建立時間'],
+  ['completedAt', '完成時間'],
+];
+// 列表給 my-portal 管理畫面用的欄位（不含個資 JSON）
+const REMOTE_PUBLIC_KEYS = ['id', 'leaseId', 'status', 'lessorName', 'lesseeName', 'spot', 'lessorToken', 'lesseeToken',
+  'lessorSignedAt', 'lesseeSignedAt', 'expiresAt', 'contractId', 'createdAt', 'completedAt'];
+const PERSONAL_KEYS = ['lessorId', 'lessorAddr', 'lessorPhone', 'lesseeId', 'lesseeAddr', 'lesseePhone'];
+
 const LOG_HEADERS = ['時間', '動作', '對象', '編號', '摘要', '修改前', '修改後'];
 
 // ---------- 入口 ----------
@@ -95,6 +130,8 @@ function doPost(e) {
 
   try {
     if (req.action === 'list') return json_({ ok: true, data: listAll_() });
+    if (req.action === 'getRemote') return json_({ ok: true, data: getRemote_(req) });
+    if (req.action === 'getRemotePdf') return json_({ ok: true, data: getRemotePdf_(req.signToken) });
 
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -106,6 +143,10 @@ function doPost(e) {
         case 'addPayment': return json_({ ok: true, data: addPayment_(req.payment || {}) });
         case 'deletePayment': return json_({ ok: true, data: deletePayment_(req.id) });
         case 'saveContract': return json_({ ok: true, data: saveContract_(req.contract || {}) });
+        case 'createRemote': return json_({ ok: true, data: createRemote_(req.remote || {}) });
+        case 'submitRemote': return json_({ ok: true, data: submitRemote_(req) });
+        case 'finalizeRemote': return json_({ ok: true, data: finalizeRemote_(req) });
+        case 'cancelRemote': return json_({ ok: true, data: cancelRemote_(req.id) });
         default: return json_({ ok: false, error: '未知的 action：' + req.action });
       }
     } finally {
@@ -127,6 +168,7 @@ function setup() {
   sheet_(PAYMENT_SHEET, PAYMENT_COLS.map(c => c[1]));
   sheet_(LOG_SHEET, LOG_HEADERS);
   sheet_(CONTRACT_SHEET, CONTRACT_COLS.map(c => c[1]));
+  sheet_(REMOTE_SHEET, REMOTE_COLS.map(c => c[1]));
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const blank = ss.getSheetByName('工作表1') || ss.getSheetByName('Sheet1');
   if (blank && ss.getSheets().length > 1 && blank.getLastRow() === 0) ss.deleteSheet(blank);
@@ -139,6 +181,11 @@ function listAll_() {
     leases: readRows_(LEASE_SHEET, LEASE_COLS),
     payments: readRows_(PAYMENT_SHEET, PAYMENT_COLS),
     contracts: readRows_(CONTRACT_SHEET, CONTRACT_COLS),
+    remotes: readRows_(REMOTE_SHEET, REMOTE_COLS).map(r => {
+      const o = {};
+      REMOTE_PUBLIC_KEYS.forEach(k => { o[k] = r[k]; });
+      return o;
+    }),
   };
 }
 
@@ -246,6 +293,244 @@ function saveContract_(c) {
   log_('簽約', '契約', id, c.leaseId + ' ' + (c.lesseeName || '') + ' 簽約日 ' + (c.signDate || ''), null,
     { id: id, leaseId: c.leaseId, pdfUrl: rec.pdfUrl });
   return rec;
+}
+
+// ---------- 遠端簽署 ----------
+
+const ROLE_IMAGES = {
+  lessor: { sigLessor: '甲方簽名', idLessorFront: '甲方身分證正面', idLessorBack: '甲方身分證反面' },
+  lessee: { sigReview: '乙方審閱簽名', sigLessee: '乙方簽名', idLesseeFront: '乙方身分證正面', idLesseeBack: '乙方身分證反面' },
+};
+
+function createRemote_(r) {
+  if (!r.leaseId || !r.fields || !r.lessorToken || !r.lesseeToken) throw new Error('遠端簽署資料不完整');
+  if (!findRow_(LEASE_SHEET, LEASE_COLS, r.leaseId)) throw new Error('找不到租約 ' + r.leaseId);
+  const sh = sheet_(REMOTE_SHEET, REMOTE_COLS.map(x => x[1]));
+  const rows = readRows_(REMOTE_SHEET, REMOTE_COLS);
+  const id = nextId_('R', rows.map(x => x.id).concat(loggedIds_()));
+  const f = r.fields;
+  const folder = contractRoot_().createFolder(['待簽', id, r.leaseId, f.spot, f.lesseeName].filter(Boolean).join('_'));
+  const rec = {
+    id: id,
+    leaseId: r.leaseId,
+    status: '待簽署',
+    lessorName: f.lessorName || '',
+    lesseeName: f.lesseeName || '',
+    spot: f.spot || '',
+    lessorToken: r.lessorToken,
+    lesseeToken: r.lesseeToken,
+    lessorSignedAt: '',
+    lesseeSignedAt: '',
+    expiresAt: r.expiresAt || '',
+    contractId: '',
+    pdfFileId: '',
+    folderId: folder.getId(),
+    fields: JSON.stringify(f),
+    lessorInfo: '',
+    lesseeInfo: '',
+    files: '{}',
+    createdAt: now_(),
+    completedAt: '',
+  };
+  sh.appendRow(toRow_(rec, REMOTE_COLS));
+  log_('建立', '遠端簽署', id, r.leaseId + ' ' + (f.lessorName || '') + ' ↔ ' + (f.lesseeName || '') + '，連結到期 ' + rec.expiresAt, null,
+    { id: id, leaseId: r.leaseId });
+  return publicRemote_(rec);
+}
+
+function publicRemote_(rec) {
+  const o = {};
+  REMOTE_PUBLIC_KEYS.forEach(k => { o[k] = rec[k]; });
+  return o;
+}
+
+// 依權杖（簽署人）或編號（管理端）找到那一列
+function findRemote_(by) {
+  const sh = sheet_(REMOTE_SHEET, REMOTE_COLS.map(c => c[1]));
+  const last = sh.getLastRow();
+  if (last < 2) return null;
+  const values = sh.getRange(2, 1, last - 1, REMOTE_COLS.length).getDisplayValues();
+  for (let i = 0; i < values.length; i++) {
+    const o = {};
+    REMOTE_COLS.forEach((c, j) => { o[c[0]] = values[i][j]; });
+    let role = null;
+    if (by.token && by.token.length >= 20) {
+      if (o.lessorToken === by.token) role = 'lessor';
+      else if (o.lesseeToken === by.token) role = 'lessee';
+      else continue;
+    } else if (!by.id || o.id !== by.id) continue;
+    return { sheet: sh, row: i + 2, obj: o, role: role };
+  }
+  return null;
+}
+
+function writeRemote_(found) {
+  found.sheet.getRange(found.row, 1, 1, REMOTE_COLS.length).setValues([toRow_(found.obj, REMOTE_COLS)]);
+}
+
+function parse_(s, dflt) {
+  try { return s ? JSON.parse(s) : dflt; } catch (e) { return dflt; }
+}
+
+// 簽署人開連結（token）或管理端合成 PDF（id + withImages）時讀取
+function getRemote_(req) {
+  const found = findRemote_({ token: req.signToken, id: req.signToken ? null : req.id });
+  if (!found) throw new Error('連結無效');
+  const o = found.obj;
+  const out = {
+    role: found.role,
+    remote: publicRemote_(o),
+    fields: parse_(o.fields, {}),
+    lessorInfo: stripMeta_(parse_(o.lessorInfo, null)),
+    lesseeInfo: stripMeta_(parse_(o.lesseeInfo, null)),
+    audit: {
+      lessor: auditOf_(parse_(o.lessorInfo, null), o.lessorSignedAt),
+      lessee: auditOf_(parse_(o.lesseeInfo, null), o.lesseeSignedAt),
+    },
+  };
+  delete out.remote.lessorToken;
+  delete out.remote.lesseeToken;
+  if (req.withImages) {
+    const files = parse_(o.files, {});
+    const images = {};
+    Object.keys(files).forEach(k => {
+      const blob = DriveApp.getFileById(files[k]).getBlob();
+      images[k] = 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+    });
+    out.images = images;
+  }
+  return out;
+}
+
+function stripMeta_(info) {
+  if (!info) return null;
+  return { id: info.id || '', addr: info.addr || '', phone: info.phone || '' };
+}
+
+function auditOf_(info, signedAt) {
+  if (!signedAt) return null;
+  return { signedAt: signedAt, ip: (info && info.ip) || '' };
+}
+
+function submitRemote_(req) {
+  const found = findRemote_({ token: req.signToken });
+  if (!found) throw new Error('連結無效');
+  const o = found.obj;
+  const role = found.role;
+  if (o.status !== '待簽署') throw new Error('這份契約目前狀態是「' + o.status + '」，無法再簽署');
+  if (o.expiresAt && today_() > o.expiresAt) throw new Error('連結已過期，請聯絡承辦人重新產生');
+  if (o[role + 'SignedAt']) throw new Error('您已經簽署過了');
+
+  const need = ROLE_IMAGES[role];
+  const imgs = req.images || {};
+  const folder = DriveApp.getFolderById(o.folderId);
+  const files = parse_(o.files, {});
+  Object.keys(need).forEach(k => {
+    const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec(imgs[k] || '');
+    if (!m) throw new Error('缺少' + need[k]);
+  });
+  Object.keys(need).forEach(k => {
+    const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec(imgs[k]);
+    const ext = m[2] === 'png' ? 'png' : 'jpg';
+    files[k] = folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[3]), m[1], need[k] + '.' + ext)).getId();
+  });
+  const info = req.info || {};
+  o[role + 'Info'] = JSON.stringify({
+    id: String(info.id || '').trim(), addr: String(info.addr || '').trim(), phone: String(info.phone || '').trim(),
+    ip: req.ip || '', ua: String(req.ua || '').slice(0, 200),
+  });
+  o[role + 'SignedAt'] = now_();
+  o.files = JSON.stringify(files);
+  const both = !!(o.lessorSignedAt && o.lesseeSignedAt);
+  if (both) o.status = '待產生契約';
+  writeRemote_(found);
+  log_('簽署', '遠端簽署', o.id, (role === 'lessor' ? '甲方 ' + o.lessorName : '乙方 ' + o.lesseeName) + ' 已簽署' + (req.ip ? '（IP ' + req.ip + '）' : ''), null, null);
+  return { id: o.id, role: role, bothSigned: both };
+}
+
+function finalizeRemote_(req) {
+  const found = findRemote_({ id: req.id });
+  if (!found) throw new Error('找不到遠端簽署 ' + req.id);
+  const o = found.obj;
+  if (o.status === '已完成') return { already: true, contractId: o.contractId };
+  if (!o.lessorSignedAt || !o.lesseeSignedAt) throw new Error('雙方尚未都簽署');
+  if (!req.html) throw new Error('缺少契約內容');
+
+  const f = parse_(o.fields, {});
+  const sh = sheet_(CONTRACT_SHEET, CONTRACT_COLS.map(x => x[1]));
+  const rows = readRows_(CONTRACT_SHEET, CONTRACT_COLS);
+  const cid = nextId_('C', rows.map(r => r.id).concat(loggedIds_()));
+  const signDate = req.signDate || today_();
+  const base = [cid, o.leaseId, f.spot, f.lesseeName, signDate].filter(Boolean).join('_');
+  const folder = DriveApp.getFolderById(o.folderId);
+  folder.setName(base);
+  const pdf = Utilities.newBlob(req.html, 'text/html', base + '.html').getAs('application/pdf').setName('停車位租賃契約書_' + base + '.pdf');
+  const file = folder.createFile(pdf);
+
+  const rec = {
+    id: cid,
+    leaseId: o.leaseId,
+    signDate: signDate,
+    lesseeName: f.lesseeName || '',
+    spot: f.spot || '',
+    pdfUrl: file.getUrl(),
+    folderUrl: folder.getUrl(),
+    reuse: req.reuse || '',
+    createdAt: now_(),
+  };
+  sh.appendRow(toRow_(rec, CONTRACT_COLS));
+
+  o.status = '已完成';
+  o.contractId = cid;
+  o.pdfFileId = file.getId();
+  o.completedAt = now_();
+  scrub_(o);
+  writeRemote_(found);
+  log_('簽約', '契約', cid, o.leaseId + ' ' + (f.lesseeName || '') + ' 遠端簽署完成（' + o.id + '）簽約日 ' + signDate, null,
+    { id: cid, leaseId: o.leaseId, pdfUrl: rec.pdfUrl, remoteId: o.id });
+  return rec;
+}
+
+// 清掉列上的身分證字號／地址／電話（只留 IP、裝置等簽署紀錄）
+function scrub_(o) {
+  const f = parse_(o.fields, {});
+  PERSONAL_KEYS.forEach(k => { if (k in f) f[k] = ''; });
+  o.fields = JSON.stringify(f);
+  ['lessorInfo', 'lesseeInfo'].forEach(k => {
+    const info = parse_(o[k], null);
+    if (info) o[k] = JSON.stringify({ ip: info.ip || '', ua: info.ua || '' });
+  });
+}
+
+function cancelRemote_(id) {
+  const found = findRemote_({ id: id });
+  if (!found) throw new Error('找不到遠端簽署 ' + id);
+  const o = found.obj;
+  if (o.status === '已完成') throw new Error('已完成的契約不能作廢');
+  o.status = '已作廢';
+  scrub_(o);
+  o.files = '{}';
+  writeRemote_(found);
+  // 作廢的待簽資料夾（可能有身分證照片）移到垃圾桶
+  try { DriveApp.getFolderById(o.folderId).setTrashed(true); } catch (e) { /* 已不存在 */ }
+  log_('作廢', '遠端簽署', id, o.leaseId + ' ' + o.lessorName + ' ↔ ' + o.lesseeName, null, null);
+  return { id: id, status: o.status };
+}
+
+// 簽署人下載完成的契約 PDF（完成後 30 天內）
+function getRemotePdf_(token) {
+  const found = findRemote_({ token: token });
+  if (!found) throw new Error('連結無效');
+  const o = found.obj;
+  if (o.status !== '已完成' || !o.pdfFileId) throw new Error('契約尚未完成');
+  const done = new Date(o.completedAt.replace(' ', 'T') + '+08:00');
+  if (Date.now() - done.getTime() > 30 * 86400000) throw new Error('下載期限已過，請聯絡承辦人索取');
+  const blob = DriveApp.getFileById(o.pdfFileId).getBlob();
+  return { name: blob.getName(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function today_() {
+  return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
 }
 
 function contractRoot_() {
