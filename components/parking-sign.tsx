@@ -2,6 +2,7 @@
 // 車位契約簽署共用元件：簽名板、身分證拍照（自動壓縮＋浮水印）、版面小元件
 // 用在：/parking/contract/[id]（現場簽名）、/sign/parking/[token]（遠端簽署，公開頁）
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export const ID_WATERMARK = "限車位租賃契約書使用";
 
@@ -34,40 +35,121 @@ export function F({ label, req, hint, children }: { label: string; req?: boolean
 }
 
 // ---------- 簽名板（手指／觸控筆／滑鼠） ----------
+// 頁面上只顯示預覽；點一下開全螢幕簽名。手機直拿時把簽名區轉 90 度，橫著簽比較寬。
+// 防長按：canvas 擋掉 touchstart 預設動作＋整個簽名層 user-select:none，
+// 避免 iOS 在兩筆之間觸發「拷貝／搜尋」選字選單。
+
+const noSelect: React.CSSProperties = { userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" };
 
 export function SignaturePad({ label, value, onChange }: { label: string; value?: string; onChange: (v: string | undefined) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-4" style={noSelect}>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-xs text-gray-600">{label}<span className="text-red-500"> ＊</span>{value && <span className="text-emerald-600">　✓ 已簽</span>}</span>
+        {value && <button type="button" onClick={() => onChange(undefined)} className="text-xs text-gray-500 underline">清除</button>}
+      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full h-28 bg-white border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center overflow-hidden"
+        style={{ touchAction: "manipulation" }}
+      >
+        {value ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={value} alt={label} className="max-h-full max-w-full object-contain p-2" draggable={false} />
+        ) : (
+          <span className="text-sm text-gray-400">✍️ 點這裡簽名（會放大成全螢幕）</span>
+        )}
+      </button>
+      {value && <span className="block text-[11px] text-gray-400 mt-1">點簽名可重簽</span>}
+      {open && <FullscreenSign label={label} onCancel={() => setOpen(false)} onDone={v => { onChange(v); setOpen(false); }} />}
+    </div>
+  );
+}
+
+function FullscreenSign({ label, onCancel, onDone }: { label: string; onCancel: () => void; onDone: (v: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const last = useRef<{ x: number; y: number } | null>(null);
-  const inked = useRef(false);
+  const [inked, setInked] = useState(false);
+  const [vp, setVp] = useState<{ w: number; h: number } | null>(null);
 
-  // 依實際寬度設定畫布解析度（高 DPI 螢幕不糊）
+  // 視窗大小（直拿時要轉向）；鎖住背景捲動
   useEffect(() => {
-    const c = canvasRef.current!;
-    const resize = () => {
-      const r = c.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      c.width = r.width * dpr;
-      c.height = r.height * dpr;
-      const ctx = c.getContext("2d")!;
-      ctx.scale(dpr, dpr);
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = "#111";
+    const upd = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    upd();
+    window.addEventListener("resize", upd);
+    const html = document.documentElement;
+    const prev = [document.body.style.overflow, html.style.overflow];
+    document.body.style.overflow = "hidden";
+    html.style.overflow = "hidden";
+    // Android 能鎖橫向就鎖（iOS 不支援，靠 CSS 旋轉）
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    const orient = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    if (el.requestFullscreen && orient?.lock) {
+      el.requestFullscreen().then(() => orient.lock!("landscape")).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener("resize", upd);
+      document.body.style.overflow = prev[0];
+      html.style.overflow = prev[1];
+      try { orient?.unlock?.(); } catch {}
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     };
-    resize();
   }, []);
 
+  const rotated = !!vp && vp.h > vp.w;
+
+  // 畫布解析度跟著實際大小（offsetWidth 是旋轉前的尺寸）
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c || !vp) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.offsetWidth, h = c.offsetHeight;
+    c.width = w * dpr;
+    c.height = h * dpr;
+    const ctx = c.getContext("2d")!;
+    ctx.scale(dpr, dpr);
+    ctx.lineWidth = Math.max(3, Math.min(w, h) / 70);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#111";
+    setInked(false);
+  }, [vp?.w, vp?.h]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 擋掉 iOS 長按選字／放大鏡（要用非 passive 監聽才擋得住）
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const stop = (e: Event) => e.preventDefault();
+    c.addEventListener("touchstart", stop, { passive: false });
+    c.addEventListener("touchmove", stop, { passive: false });
+    return () => {
+      c.removeEventListener("touchstart", stop);
+      c.removeEventListener("touchmove", stop);
+    };
+  }, [vp]);
+
+  // 螢幕座標 → 畫布座標（旋轉 90 度時要換軸）
   const pos = (e: React.PointerEvent) => {
     const r = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    const rx = e.clientX - r.left, ry = e.clientY - r.top;
+    return rotated ? { x: ry, y: r.width - rx } : { x: rx, y: ry };
   };
-
   const down = (e: React.PointerEvent) => {
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
     canvasRef.current!.setPointerCapture(e.pointerId);
     drawing.current = true;
     last.current = pos(e);
+    // 點一下也留一個點
+    const ctx = canvasRef.current!.getContext("2d")!;
+    ctx.beginPath();
+    ctx.arc(last.current.x, last.current.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+    ctx.fillStyle = "#111";
+    ctx.fill();
+    setInked(true);
   };
   const move = (e: React.PointerEvent) => {
     if (!drawing.current || !last.current) return;
@@ -78,37 +160,58 @@ export function SignaturePad({ label, value, onChange }: { label: string; value?
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
     last.current = p;
-    inked.current = true;
   };
   const up = () => {
-    if (!drawing.current) return;
     drawing.current = false;
     last.current = null;
-    if (inked.current) onChange(trimmedPng(canvasRef.current!));
   };
   const clear = () => {
     const c = canvasRef.current!;
     c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
-    inked.current = false;
-    onChange(undefined);
+    setInked(false);
   };
 
-  return (
-    <div className="mb-4">
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-xs text-gray-600">{label}<span className="text-red-500"> ＊</span>{value && <span className="text-emerald-600">　✓ 已簽</span>}</span>
-        <button type="button" onClick={clear} className="text-xs text-gray-500 underline">清除重簽</button>
+  if (!vp) return null;
+  const stageW = rotated ? vp.h : vp.w;
+  const stageH = rotated ? vp.w : vp.h;
+  const stage: React.CSSProperties = {
+    position: "fixed", top: 0, left: 0, width: stageW, height: stageH,
+    transformOrigin: "top left",
+    transform: rotated ? `translateX(${vp.w}px) rotate(90deg)` : undefined,
+    ...noSelect,
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] bg-gray-100" style={{ ...noSelect, touchAction: "none" }} onContextMenu={e => e.preventDefault()}>
+      <div style={stage} className="flex flex-col p-3 gap-2">
+        <div className="flex items-center justify-between text-sm text-gray-700">
+          <span className="font-semibold">{label}</span>
+          <span className="text-xs text-gray-400">{rotated ? "請把手機橫過來簽" : "在白色框內簽名"}</span>
+        </div>
+        <canvas
+          ref={canvasRef}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          className="flex-1 w-full min-h-0 bg-white border-2 border-dashed border-gray-300 rounded-lg"
+          style={{ touchAction: "none", ...noSelect }}
+        />
+        <div className="flex gap-2">
+          <button type="button" onClick={onCancel} className="px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm">取消</button>
+          <button type="button" onClick={clear} className="px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm">清除重簽</button>
+          <button
+            type="button"
+            disabled={!inked}
+            onClick={() => onDone(trimmedPng(canvasRef.current!))}
+            className="flex-1 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:bg-blue-300"
+          >
+            完成
+          </button>
+        </div>
       </div>
-      <canvas
-        ref={canvasRef}
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
-        className="w-full h-40 bg-white border-2 border-dashed border-gray-300 rounded-lg"
-        style={{ touchAction: "none" }}
-      />
-    </div>
+    </div>,
+    document.body,
   );
 }
 
