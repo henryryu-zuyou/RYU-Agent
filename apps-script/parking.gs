@@ -7,7 +7,11 @@
  *   異動紀錄：每次新增／修改／刪除都追加一列，只增不改（歷史紀錄）
  *
  * my-portal 從伺服器端 POST JSON：{ token, action, ... }
- *   action = list | createLease | updateLease | deleteLease | addPayment | deletePayment
+ *   action = list | createLease | updateLease | deleteLease | addPayment | deletePayment | saveContract
+ *
+ * 契約：saveContract 把 my-portal 組好的契約 HTML 轉成 PDF，連同簽名／身分證影像
+ * 存到雲端硬碟「車位契約」資料夾（每份契約一個子資料夾），並在「契約紀錄」分頁記一列。
+ * 需要雲端硬碟權限：第一次請在編輯器執行 authorizeDrive() 授權。
  *
  * 部署：部署 → 新增部署 → 網頁應用程式，執行身分「我」、存取權「所有人」。
  * 之後改程式：部署 → 管理部署作業 → ✏️ → 版本選「建立新版本」→ 部署（網址不變）。
@@ -21,6 +25,8 @@ const API_TOKEN = '__PARKING_API_TOKEN__';
 const LEASE_SHEET = '車位租約';
 const PAYMENT_SHEET = '繳費紀錄';
 const LOG_SHEET = '異動紀錄';
+const CONTRACT_SHEET = '契約紀錄';
+const CONTRACT_ROOT_FOLDER = '車位契約';
 
 // [程式用 key, 試算表標題]
 const LEASE_COLS = [
@@ -62,6 +68,18 @@ const PAYMENT_COLS = [
   ['createdAt', '建立時間'],
 ];
 
+const CONTRACT_COLS = [
+  ['id', '契約編號'],
+  ['leaseId', '租約編號'],
+  ['signDate', '簽約日'],
+  ['lesseeName', '承租人'],
+  ['spot', '車位編號'],
+  ['pdfUrl', '契約 PDF'],
+  ['folderUrl', '資料夾'],
+  ['reuse', '續約帶入資料'],
+  ['createdAt', '建立時間'],
+];
+
 const LOG_HEADERS = ['時間', '動作', '對象', '編號', '摘要', '修改前', '修改後'];
 
 // ---------- 入口 ----------
@@ -87,6 +105,7 @@ function doPost(e) {
         case 'deleteLease': return json_({ ok: true, data: deleteLease_(req.id) });
         case 'addPayment': return json_({ ok: true, data: addPayment_(req.payment || {}) });
         case 'deletePayment': return json_({ ok: true, data: deletePayment_(req.id) });
+        case 'saveContract': return json_({ ok: true, data: saveContract_(req.contract || {}) });
         default: return json_({ ok: false, error: '未知的 action：' + req.action });
       }
     } finally {
@@ -107,6 +126,7 @@ function setup() {
   sheet_(LEASE_SHEET, LEASE_COLS.map(c => c[1]));
   sheet_(PAYMENT_SHEET, PAYMENT_COLS.map(c => c[1]));
   sheet_(LOG_SHEET, LOG_HEADERS);
+  sheet_(CONTRACT_SHEET, CONTRACT_COLS.map(c => c[1]));
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const blank = ss.getSheetByName('工作表1') || ss.getSheetByName('Sheet1');
   if (blank && ss.getSheets().length > 1 && blank.getLastRow() === 0) ss.deleteSheet(blank);
@@ -118,6 +138,7 @@ function listAll_() {
   return {
     leases: readRows_(LEASE_SHEET, LEASE_COLS),
     payments: readRows_(PAYMENT_SHEET, PAYMENT_COLS),
+    contracts: readRows_(CONTRACT_SHEET, CONTRACT_COLS),
   };
 }
 
@@ -183,6 +204,60 @@ function deletePayment_(id, reason) {
   log_('刪除', '繳費', id,
     p.leaseId + ' 第' + p.period + '期 $' + p.amount + (reason || ''), p, null);
   return { id: id };
+}
+
+// 手動執行一次：觸發雲端硬碟授權（saveContract 需要）
+function authorizeDrive() {
+  contractRoot_();
+}
+
+function saveContract_(c) {
+  if (!c.leaseId || !c.html) throw new Error('契約資料不完整');
+  if (!findRow_(LEASE_SHEET, LEASE_COLS, c.leaseId)) throw new Error('找不到租約 ' + c.leaseId);
+  const sh = sheet_(CONTRACT_SHEET, CONTRACT_COLS.map(x => x[1]));
+  const rows = readRows_(CONTRACT_SHEET, CONTRACT_COLS);
+  const id = nextId_('C', rows.map(r => r.id).concat(loggedIds_()));
+  const base = [id, c.leaseId, c.spot, c.lesseeName, c.signDate].filter(Boolean).join('_');
+
+  const folder = contractRoot_().createFolder(base);
+  // 原始影像（簽名、身分證）也各存一份，方便日後單獨調閱
+  const images = c.images || {};
+  Object.keys(images).forEach(label => {
+    const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec(images[label] || '');
+    if (!m) return;
+    const ext = m[2] === 'png' ? 'png' : 'jpg';
+    folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[3]), m[1], label + '.' + ext));
+  });
+  const pdf = Utilities.newBlob(c.html, 'text/html', base + '.html').getAs('application/pdf').setName('停車位租賃契約書_' + base + '.pdf');
+  const file = folder.createFile(pdf);
+
+  const rec = {
+    id: id,
+    leaseId: c.leaseId,
+    signDate: c.signDate || '',
+    lesseeName: c.lesseeName || '',
+    spot: c.spot || '',
+    pdfUrl: file.getUrl(),
+    folderUrl: folder.getUrl(),
+    reuse: c.reuse || '',
+    createdAt: now_(),
+  };
+  sh.appendRow(toRow_(rec, CONTRACT_COLS));
+  log_('簽約', '契約', id, c.leaseId + ' ' + (c.lesseeName || '') + ' 簽約日 ' + (c.signDate || ''), null,
+    { id: id, leaseId: c.leaseId, pdfUrl: rec.pdfUrl });
+  return rec;
+}
+
+function contractRoot_() {
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty('CONTRACT_FOLDER_ID');
+  if (saved) {
+    try { return DriveApp.getFolderById(saved); } catch (e) { /* 被刪了就重建 */ }
+  }
+  const it = DriveApp.getRootFolder().getFoldersByName(CONTRACT_ROOT_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(CONTRACT_ROOT_FOLDER);
+  props.setProperty('CONTRACT_FOLDER_ID', folder.getId());
+  return folder;
 }
 
 // ---------- 工具 ----------

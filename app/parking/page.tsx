@@ -22,6 +22,8 @@ import {
   type Period,
 } from "@/lib/parking";
 
+type ContractRec = { id: string; leaseId: string; signDate: string; pdfUrl: string; folderUrl: string };
+
 type Filter = "all" | "active" | "expiring" | "overdue" | "ended";
 type LeaseInput = Omit<Lease, "id" | "createdAt" | "updatedAt"> & { id?: string };
 
@@ -39,6 +41,7 @@ async function api(body: Record<string, unknown>) {
 export default function ParkingPage() {
   const [leases, setLeases] = useState<Lease[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [contracts, setContracts] = useState<ContractRec[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -57,6 +60,7 @@ export default function ParkingPage() {
         if (!d.ok) throw new Error(d.error || "讀取失敗");
         setLeases(d.data.leases);
         setPayments(d.data.payments);
+        setContracts(d.data.contracts || []);
         setError("");
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
@@ -275,6 +279,7 @@ export default function ParkingPage() {
         <Detail
           lease={selected}
           payments={payments}
+          contracts={contracts.filter(c => c.leaseId === selected.id)}
           today={today}
           onClose={() => setSelectedId(null)}
           onEdit={() => setEditing({ ...selected })}
@@ -315,6 +320,7 @@ function StatusBadge({ status, end, today }: { status: LeaseStatus; end: string;
 function Detail({
   lease: l,
   payments,
+  contracts,
   today,
   onClose,
   onEdit,
@@ -324,6 +330,7 @@ function Detail({
 }: {
   lease: Lease;
   payments: Payment[];
+  contracts: ContractRec[];
   today: string;
   onClose: () => void;
   onEdit: () => void;
@@ -375,6 +382,23 @@ function Detail({
           </div>
         ))}
       </dl>
+
+      <div className="mb-4 border border-gray-200 rounded-lg p-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-gray-800 text-sm">契約</h3>
+          <Link href={`/parking/contract/${l.id}`} className="text-xs bg-emerald-600 text-white rounded px-3 py-1.5">📝 {contracts.length ? "再簽一份（續約）" : "產生契約、現場簽名"}</Link>
+        </div>
+        {contracts.length === 0 && <p className="text-xs text-gray-500 mt-2">尚未簽約</p>}
+        {contracts.map(c => (
+          <div key={c.id} className="flex items-center justify-between text-xs text-gray-600 mt-2">
+            <span>{c.id}　簽約日 {c.signDate}</span>
+            <span className="flex gap-3">
+              <a href={c.pdfUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">PDF</a>
+              <a href={c.folderUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">資料夾</a>
+            </span>
+          </div>
+        ))}
+      </div>
 
       <div className="flex gap-2 mb-6">
         <button onClick={onEdit} className="flex-1 border border-blue-500 text-blue-600 rounded-lg py-2 text-sm font-medium">✏️ 編輯</button>
