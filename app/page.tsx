@@ -131,6 +131,12 @@ export default function Home() {
       title: "內部參考",
       options: [
         {
+          href: "/parking",
+          icon: "🚗",
+          title: "車位出租紀錄",
+          desc: "車位租約新增／修改／查詢，自訂繳費週期與收款紀錄",
+        },
+        {
           href: "/daiguan/guide",
           icon: "📊",
           title: "代管建議計分表",
