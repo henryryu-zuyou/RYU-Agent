@@ -4,10 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/sync-faq.mjs && next build",
+    "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "sync:faq": "node scripts/sync-faq.mjs"
+    "lint": "eslint"
   },
   "dependencies": {
     "html-to-image": "1.11.13",

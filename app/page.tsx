@@ -23,12 +23,6 @@ export default function Home() {
       title: "房源上架與招租",
       options: [
         {
-          href: "/listing",
-          icon: "🏢",
-          title: "官網上架",
-          desc: "上傳 PDF／照片，產生上架資料包",
-        },
-        {
           href: "/links",
           icon: "🔗",
           title: "詢問連結產生器",
@@ -46,21 +40,6 @@ export default function Home() {
     {
       title: "屋主溝通",
       options: [
-        {
-          href: "/ask",
-          icon: "💬",
-          title: "屋主問答（對話式）",
-          desc: "屋主打字提問，從 37 題 FAQ 找答案",
-          isPublic: true,
-        },
-        {
-          href: "/faq",
-          icon: "📖",
-          title: "屋主常見問題 FAQ",
-          desc: "37 題代管／包租對照",
-          external: true, // public/ 靜態頁，免登入即可開
-          isPublic: true,
-        },
         {
           href: "/faq-diagrams",
           icon: "🗺️",
@@ -83,13 +62,6 @@ export default function Home() {
           title: "代管簽約資料表",
           desc: "屋主您好，為了先備妥代管合約，請協助填寫以下資料。大約需要 15–20 分鐘。",
           external: true, // public/ 靜態頁，免登入即可開
-          isPublic: true,
-        },
-        {
-          href: "/statement",
-          icon: "🧾",
-          title: "代管表說明",
-          desc: "貼上代管表連結，白話說明這期屋主應收怎麼算",
           isPublic: true,
         },
       ],
