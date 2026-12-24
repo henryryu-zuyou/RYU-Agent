@@ -3,11 +3,11 @@ import { use, useCallback, useEffect, useState } from "react";
 import { Card, F, Grid, PhotoInput, SignaturePad, inputCls } from "@/components/parking-sign";
 import {
   CONTRACT_CSS,
-  OPTIONAL_IMAGES,
   ROLE_IMAGE_KEYS,
   ROLE_LABEL,
   applyParty,
   contractBodyHtml,
+  photoWatermark,
   validateParty,
   type ContractFields,
   type ContractImageKey,
@@ -29,6 +29,8 @@ type Data = {
   fields: ContractFields;
   myInfo: PartyInfo;
   audit: SignAudit;
+  attachments: ContractImages; // 權狀、存摺（管理端建立連結時上傳）
+  uploaded: ContractImageKey[]; // 管理端已先上傳的文件，不用再拍
 };
 
 export default function RemoteSignPage({ params }: { params: Promise<{ token: string }> }) {
@@ -93,7 +95,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
 
   const signName = askName ? (info.name || "").trim() : name;
   const preview = applyParty(askName ? { ...fields, lesseeName: signName } : fields, role, info);
-  const needImages = ROLE_IMAGE_KEYS[role].filter(k => !OPTIONAL_IMAGES.includes(k));
+  const needImages = ROLE_IMAGE_KEYS[role].filter(k => !data.uploaded.includes(k));
   const missing = [
     ...(signName ? [] : ["姓名"]),
     ...validateParty(info),
@@ -128,15 +130,22 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
       <style dangerouslySetInnerHTML={{ __html: CONTRACT_CSS }} />
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4 text-sm text-blue-900">
         {name && <b>{name} </b>}您好，這是 <b>{fields.spotAddress} {fields.spot}</b> 的停車位租賃契約，您是<b>{ROLE_LABEL[role]}</b>。
-        <br />請閱讀契約全文，填寫資料、簽名並上傳身分證，於 <b>{data.expiresAt}</b> 前完成。
+        <br />請閱讀契約全文，填寫資料、簽名{needImages.some(k => k.startsWith("id")) && "並上傳身分證"}，於 <b>{data.expiresAt}</b> 前完成。
         {data.otherSignedAt && <><br /><span className="text-emerald-700">✓ 對方已於 {data.otherSignedAt} 簽署</span></>}
       </div>
 
       <Card title="① 契約內容（請完整閱讀）">
         <div className="max-h-[60vh] overflow-y-auto border border-gray-100 rounded-lg p-3">
-          <div dangerouslySetInnerHTML={{ __html: contractBodyHtml(preview, images, data.audit) }} />
+          <div dangerouslySetInnerHTML={{ __html: contractBodyHtml(preview, { ...images, ...data.attachments }, data.audit) }} />
         </div>
         <p className="text-xs text-gray-400 mt-2">您填寫的資料與簽名會即時顯示在上方契約中。對方身分證字號已部分遮蔽。</p>
+        {(["deedLessor", "passbookLessor"] as const).map(k => data.attachments[k] && (
+          <div key={k} className="mt-4">
+            <p className="text-sm font-semibold text-gray-700 mb-2">附件：{IMAGE_NAME[k]}影本（請確認）</p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={data.attachments[k]} alt={IMAGE_NAME[k] + "影本"} className="w-full max-w-md border border-gray-200 rounded-lg" />
+          </div>
+        ))}
       </Card>
 
       <Card title={`② ${ROLE_LABEL[role]}資料`}>
@@ -173,27 +182,22 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
         <div className="grid grid-cols-2 gap-3">
           {role === "lessee" ? (
             <>
-              <PhotoInput label="正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} />
-              <PhotoInput label="反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} />
+              <PhotoInput label="正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={photoWatermark(fields)} />
+              <PhotoInput label="反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={photoWatermark(fields)} />
             </>
           ) : (
             <>
-              <PhotoInput label="正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} />
-              <PhotoInput label="反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} />
+              {data.uploaded.includes("idLessorFront")
+                ? <p className="text-sm text-emerald-600">✓ 正面已由承辦人上傳</p>
+                : <PhotoInput label="正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={photoWatermark(fields)} />}
+              {data.uploaded.includes("idLessorBack")
+                ? <p className="text-sm text-emerald-600">✓ 反面已由承辦人上傳</p>
+                : <PhotoInput label="反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={photoWatermark(fields)} />}
             </>
           )}
         </div>
         <p className="text-xs text-gray-500 mt-2">照片會在您的手機上先加上浮水印再上傳，僅作為本契約附件。</p>
       </Card>
-
-      {role === "lessor" && (
-        <Card title="⑤ 車位權狀（選填）">
-          <div className="sm:w-1/2">
-            <PhotoInput label="權狀照片" optional value={images.deedLessor} onChange={v => setImage("deedLessor", v)} />
-          </div>
-          <p className="text-xs text-gray-500 mt-2">有上傳才會附在契約 PDF 最後一頁，乙方也會拿到這份影本。</p>
-        </Card>
-      )}
 
       <label className="flex items-start gap-2 bg-white border border-gray-200 rounded-xl p-4 mb-4 text-sm text-gray-700">
         <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-1 w-4 h-4" />
@@ -219,6 +223,7 @@ const IMAGE_NAME: Record<ContractImageKey, string> = {
   idLesseeFront: "身分證正面",
   idLesseeBack: "身分證反面",
   deedLessor: "車位權狀",
+  passbookLessor: "甲方存摺封面",
 };
 
 function Shell({ children }: { children: React.ReactNode }) {

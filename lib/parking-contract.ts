@@ -40,7 +40,8 @@ export type ContractImageKey =
   | "idLessorBack"
   | "idLesseeFront"
   | "idLesseeBack"
-  | "deedLessor";
+  | "deedLessor"
+  | "passbookLessor";
 
 export type ContractImages = Partial<Record<ContractImageKey, string>>; // data URL
 
@@ -53,10 +54,14 @@ export const IMAGE_LABELS: Record<ContractImageKey, string> = {
   idLesseeFront: "乙方身分證正面",
   idLesseeBack: "乙方身分證反面",
   deedLessor: "車位權狀",
+  passbookLessor: "甲方存摺封面",
 };
 
 // 選填的影像：沒上傳也能簽約，契約不會出現該附件
-export const OPTIONAL_IMAGES: ContractImageKey[] = ["deedLessor"];
+export const OPTIONAL_IMAGES: ContractImageKey[] = ["deedLessor", "passbookLessor"];
+
+// 建立契約時可先上傳的甲方文件（都可留空；身分證沒先傳，就由甲方在簽署連結補拍）
+export const PRE_UPLOAD_KEYS: ContractImageKey[] = ["idLessorFront", "idLessorBack", "deedLessor", "passbookLessor"];
 
 // 這些欄位會存進「契約紀錄」，下次同一筆租約續約時自動帶入（不含身分證字號／戶籍地址等個資）
 export const REUSABLE_KEYS: (keyof ContractFields)[] = ["spotAddress", "payMethod", "bankName", "bankAccount", "payOther", "handover"];
@@ -168,9 +173,9 @@ export type SignAudit = Partial<Record<SignRole, { signedAt: string; ip: string 
 
 export const ROLE_LABEL: Record<SignRole, string> = { lessor: "甲方（出租人）", lessee: "乙方（承租人）" };
 
-// 各方要自己簽／拍的影像（含選填，選填見 OPTIONAL_IMAGES）
+// 各方要自己簽／拍的影像（權狀、存摺不在此：由管理端建立連結前上傳，雙方簽署時都看得到）
 export const ROLE_IMAGE_KEYS: Record<SignRole, ContractImageKey[]> = {
-  lessor: ["sigLessor", "idLessorFront", "idLessorBack", "deedLessor"],
+  lessor: ["sigLessor", "idLessorFront", "idLessorBack"],
   lessee: ["sigReview", "sigLessee", "idLesseeFront", "idLesseeBack"],
 };
 
@@ -214,6 +219,11 @@ export function applyParty(f: ContractFields, role: SignRole, info: PartyInfo | 
   if (!info) return f;
   const k = PARTY_KEYS[role];
   return { ...f, [k.id]: info.id.trim().toUpperCase(), [k.addr]: info.addr.trim(), [k.phone]: info.phone.trim() };
+}
+
+// 所有證件照片的浮水印：限「地址＋車位編號」車位租賃契約使用
+export function photoWatermark(f: Pick<ContractFields, "spotAddress" | "spot">): string {
+  return `限${f.spotAddress.trim()}${f.spot.trim()}車位租賃契約使用`;
 }
 
 // ---------- 契約 HTML ----------
@@ -267,8 +277,8 @@ function jpegSize(dataUrl: string): { w: number; h: number } | null {
   return null;
 }
 
-// 權狀影本：獨立一頁，依原比例縮進 600×800（直式照片才不會超出 A4 被切頁）；沒上傳就不出現
-function deedHtml(src: string | undefined): string {
+// 權狀／存摺影本：各自獨立一頁，依原比例縮進 600×800（直式照片才不會超出 A4 被切頁）；沒上傳就不出現
+function attachmentHtml(title: string, src: string | undefined): string {
   if (!src) return "";
   const size = jpegSize(src) || pngSize(src) || { w: 600, h: 800 };
   const scale = Math.min(600 / size.w, 800 / size.h);
@@ -276,8 +286,8 @@ function deedHtml(src: string | undefined): string {
   const h = Math.round(size.h * scale);
   return `
 <div class="ids">
-<h2>附件：車位權狀影本</h2>
-<p><img class="deed" src="${src}" alt="車位權狀" width="${w}" height="${h}" style="width:${w}px;height:${h}px"></p>
+<h2>附件：${esc(title)}影本</h2>
+<p><img class="deed" src="${src}" alt="${esc(title)}" width="${w}" height="${h}" style="width:${w}px;height:${h}px"></p>
 </div>`;
 }
 
@@ -438,7 +448,7 @@ ${auditHtml(f, audit)}
 <div class="idrow"><div>${img(images.idLessorFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLessorBack, "id", "身分證反面")}<br>反面</div></div>
 <p>乙方（承租人）</p>
 <div class="idrow"><div>${img(images.idLesseeFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLesseeBack, "id", "身分證反面")}<br>反面</div></div>
-</div>${deedHtml(images.deedLessor)}
+</div>${attachmentHtml("車位權狀", images.deedLessor)}${attachmentHtml("甲方存摺封面", images.passbookLessor)}
 </div>`;
 }
 

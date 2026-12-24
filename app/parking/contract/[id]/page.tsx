@@ -1,15 +1,17 @@
 "use client";
 import Link from "next/link";
-import { use, useCallback, useEffect, useState } from "react";
-import { Card, F, Grid, PhotoInput, SignaturePad, inputCls } from "@/components/parking-sign";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import { Card, F, Grid, PhotoInput, SignaturePad, inputCls, stampPhoto } from "@/components/parking-sign";
 import { RemoteLinks, type RemoteRec } from "@/components/parking-remote-links";
 import type { Lease } from "@/lib/parking";
 import {
   CONTRACT_CSS,
+  PRE_UPLOAD_KEYS,
   LESSEE_FIELD_LABELS,
   contractBodyHtml,
   contractDefaults,
   contractSummary,
+  photoWatermark,
   validateContract,
   validateRemoteFields,
   type ContractFields,
@@ -55,6 +57,31 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
 
   const setImage = useCallback((k: ContractImageKey, v: string | undefined) => setImages(m => ({ ...m, [k]: v })), []);
 
+  // 留著原始檔：照片可能比地址／車位編號先上傳，文字改了就用原圖重蓋浮水印
+  const raws = useRef<Partial<Record<ContractImageKey, File>>>({});
+  const setRaw = (k: ContractImageKey, f: File | undefined) => {
+    if (f) raws.current[k] = f;
+    else delete raws.current[k];
+  };
+  const wm = fields ? photoWatermark(fields) : "";
+  const restamp = useCallback(async () => {
+    const entries = Object.entries(raws.current) as [ContractImageKey, File][];
+    const done = await Promise.all(entries.map(async ([k, f]) => [k, await stampPhoto(f, wm), f] as const));
+    // 處理期間被移除或換掉的照片不算
+    return Object.fromEntries(done.filter(([k, , f]) => raws.current[k] === f).map(([k, v]) => [k, v])) as ContractImages;
+  }, [wm]);
+  useEffect(() => {
+    let stale = false;
+    const t = setTimeout(async () => {
+      const out = await restamp();
+      if (!stale && Object.keys(out).length) setImages(m => ({ ...m, ...out }));
+    }, 600);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [restamp]);
+
   if (error && !fields) return <Shell id={id}><p className="text-red-600">{error}</p></Shell>;
   if (!fields || !lease) return <Shell id={id}><p className="text-gray-500">讀取中…</p></Shell>;
 
@@ -70,10 +97,11 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
     setBusy(true);
     setError("");
     try {
+      const finalImages = { ...images, ...(await restamp()) };
       const res = await fetch("/api/parking/contract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leaseId: id, fields, images }),
+        body: JSON.stringify({ leaseId: id, fields, images: finalImages }),
       });
       const d = await res.json().catch(() => ({ ok: false, error: "伺服器錯誤（檔案可能太大）" }));
       if (!d.ok) throw new Error(d.error || "儲存失敗");
@@ -89,16 +117,17 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
 
   const createRemote = async () => {
     if (remoteMissing.length) return setError("還缺：" + remoteMissing.join("、"));
-    if (!confirm(`產生遠端簽署連結？\n甲方 ${fields.lessorName}、乙方 ${fields.lesseeName || "（姓名由本人填寫）"} 各一個連結，14 天內有效。\n（契約內容以目前填寫的為準，送出後不能再改；要改請作廢後重建）`)) return;
+    if (!confirm(`產生遠端簽署連結？\n甲方 ${fields.lessorName}、乙方 ${fields.lesseeName || "（姓名由本人填寫）"} 各一個連結，14 天內有效。\n車位權狀：${images.deedLessor ? "已附上" : "未附"}、存摺：${images.passbookLessor ? "已附上" : "未附"}（產生後不能再補）\n（契約內容以目前填寫的為準，送出後不能再改；要改請作廢後重建）`)) return;
     setBusy(true);
     setError("");
     try {
+      const finalImages: ContractImages = { ...images, ...(await restamp()) }; // 確保浮水印是最新的地址與車位編號
       const res = await fetch("/api/parking/remote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", leaseId: id, fields }),
+        body: JSON.stringify({ action: "create", leaseId: id, fields, images: Object.fromEntries(PRE_UPLOAD_KEYS.filter(k => finalImages[k]).map(k => [k, finalImages[k]])) }),
       });
-      const d = await res.json();
+      const d = await res.json().catch(() => ({ ok: false, error: "伺服器錯誤（照片可能太大）" }));
       if (!d.ok) throw new Error(d.error || "建立失敗");
       setRemote(d.data);
       setStep("remote");
@@ -167,21 +196,17 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
           <SignaturePad label="審閱簽名（契約開頭「乙方簽名」）" value={images.sigReview} onChange={v => setImage("sigReview", v)} />
           <SignaturePad label="立契約書人簽名" value={images.sigLessee} onChange={v => setImage("sigLessee", v)} />
           <div className="grid grid-cols-2 gap-3">
-            <PhotoInput label="身分證正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} />
-            <PhotoInput label="身分證反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} />
+            <PhotoInput label="身分證正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={wm} onRaw={f => setRaw("idLesseeFront", f)} />
+            <PhotoInput label="身分證反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={wm} onRaw={f => setRaw("idLesseeBack", f)} />
           </div>
         </Card>
 
         <Card title="甲方（出租人）">
           <SignaturePad label="立契約書人簽名" value={images.sigLessor} onChange={v => setImage("sigLessor", v)} />
           <div className="grid grid-cols-2 gap-3">
-            <PhotoInput label="身分證正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} />
-            <PhotoInput label="身分證反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} />
+            <PhotoInput label="身分證正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={wm} onRaw={f => setRaw("idLessorFront", f)} />
+            <PhotoInput label="身分證反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={wm} onRaw={f => setRaw("idLessorBack", f)} />
           </div>
-          <div className="mt-4 sm:w-1/2">
-            <PhotoInput label="車位權狀" optional value={images.deedLessor} onChange={v => setImage("deedLessor", v)} />
-          </div>
-          <p className="text-xs text-gray-500 mt-2">有上傳才會附在契約 PDF 最後一頁，乙方也會拿到這份影本。</p>
         </Card>
 
         {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
@@ -278,6 +303,19 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
         {fields.payMethod === "其他" && (
           <F label="說明" req><input value={fields.payOther} onChange={set("payOther")} className={inputCls} /></F>
         )}
+      </Card>
+
+      <Card title="甲方文件">
+        <div className="grid grid-cols-2 gap-3">
+          <PhotoInput label="甲方身分證正面" optional value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={wm} onRaw={f => setRaw("idLessorFront", f)} />
+          <PhotoInput label="甲方身分證反面" optional value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={wm} onRaw={f => setRaw("idLessorBack", f)} />
+          <PhotoInput label="車位權狀" optional value={images.deedLessor} onChange={v => setImage("deedLessor", v)} watermark={wm} onRaw={f => setRaw("deedLessor", f)} />
+          <PhotoInput label="存摺封面" optional value={images.passbookLessor} onChange={v => setImage("passbookLessor", v)} watermark={wm} onRaw={f => setRaw("passbookLessor", f)} />
+        </div>
+        <ul className="text-xs text-gray-500 mt-2 list-disc pl-4 space-y-0.5">
+          <li>身分證先上傳，甲方簽署時就不用再拍。</li>
+          <li>權狀、存摺會給乙方在簽署時確認，並附在契約 PDF 最後；產生遠端連結後不能再補。</li>
+        </ul>
       </Card>
 
       {fieldMissing.length > 0 && <p className="text-sm text-amber-700 mb-3">現場簽名還缺：{fieldMissing.join("、")}</p>}

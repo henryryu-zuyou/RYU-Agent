@@ -297,15 +297,18 @@ function saveContract_(c) {
 
 // ---------- 遠端簽署 ----------
 
-// 選填影像：有傳才存
-const OPTIONAL_ROLE_IMAGES = {
-  lessor: { deedLessor: '車位權狀' },
-  lessee: {},
-};
 const ROLE_IMAGES = {
   lessor: { sigLessor: '甲方簽名', idLessorFront: '甲方身分證正面', idLessorBack: '甲方身分證反面' },
   lessee: { sigReview: '乙方審閱簽名', sigLessee: '乙方簽名', idLesseeFront: '乙方身分證正面', idLesseeBack: '乙方身分證反面' },
 };
+
+// 建立連結時管理端可先上傳的甲方文件（都可省略）
+const PRE_IMAGES = {
+  idLessorFront: '甲方身分證正面', idLessorBack: '甲方身分證反面',
+  deedLessor: '車位權狀', passbookLessor: '甲方存摺封面',
+};
+// 簽署時要給雙方確認的附件（身分證不給對方看）
+const SHARED_ATTACHMENTS = ['deedLessor', 'passbookLessor'];
 
 function createRemote_(r) {
   if (!r.leaseId || !r.fields || !r.lessorToken || !r.lesseeToken) throw new Error('遠端簽署資料不完整');
@@ -315,6 +318,13 @@ function createRemote_(r) {
   const id = nextId_('R', rows.map(x => x.id).concat(loggedIds_()));
   const f = r.fields;
   const folder = contractRoot_().createFolder(['待簽', id, r.leaseId, f.spot, f.lesseeName].filter(Boolean).join('_'));
+  const files = {};
+  Object.keys(PRE_IMAGES).forEach(k => {
+    const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec((r.images && r.images[k]) || '');
+    if (!m) return;
+    const ext = m[2] === 'png' ? 'png' : 'jpg';
+    files[k] = folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[3]), m[1], PRE_IMAGES[k] + '.' + ext)).getId();
+  });
   const rec = {
     id: id,
     leaseId: r.leaseId,
@@ -333,7 +343,7 @@ function createRemote_(r) {
     fields: JSON.stringify(f),
     lessorInfo: '',
     lesseeInfo: '',
-    files: '{}',
+    files: JSON.stringify(files),
     createdAt: now_(),
     completedAt: '',
   };
@@ -395,6 +405,16 @@ function getRemote_(req) {
   };
   delete out.remote.lessorToken;
   delete out.remote.lesseeToken;
+  // 簽署人開連結：附上權狀、存摺供確認（只在待簽署且未過期時）
+  if (found.role && o.status === '待簽署' && !(o.expiresAt && today_() > o.expiresAt)) {
+    const pre = parse_(o.files, {});
+    out.uploaded = Object.keys(PRE_IMAGES).filter(k => pre[k]);
+    out.attachments = {};
+    SHARED_ATTACHMENTS.filter(k => pre[k]).forEach(k => {
+      const b = DriveApp.getFileById(pre[k]).getBlob();
+      out.attachments[k] = 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+    });
+  }
   if (req.withImages) {
     const files = parse_(o.files, {});
     const images = {};
@@ -437,12 +457,11 @@ function submitRemote_(req) {
   }
 
   const imgs = req.images || {};
-  const need = Object.assign({}, ROLE_IMAGES[role]);
-  Object.keys(OPTIONAL_ROLE_IMAGES[role]).forEach(k => {
-    if (imgs[k]) need[k] = OPTIONAL_ROLE_IMAGES[role][k];
-  });
   const folder = DriveApp.getFolderById(o.folderId);
   const files = parse_(o.files, {});
+  // 建立連結時已先上傳的（甲方身分證）不用再交
+  const need = {};
+  Object.keys(ROLE_IMAGES[role]).forEach(k => { if (!files[k]) need[k] = ROLE_IMAGES[role][k]; });
   Object.keys(need).forEach(k => {
     const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec(imgs[k] || '');
     if (!m) throw new Error('缺少' + need[k]);

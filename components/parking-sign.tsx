@@ -3,8 +3,9 @@
 // 用在：/parking/contract/[id]（現場簽名）、/sign/parking/[token]（遠端簽署，公開頁）
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { drawWatermarked, loadImage, outputSize, releaseImage, sourceSize } from "@/lib/watermark";
 
-export const ID_WATERMARK = "限車位租賃契約書使用";
+const MAX_PHOTO = 600_000; // 單張 data URL 長度上限
 
 export const inputCls = "w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base text-gray-800 bg-white";
 
@@ -248,7 +249,10 @@ function trimmedPng(c: HTMLCanvasElement): string {
 // ---------- 身分證／權狀拍照上傳（自動壓縮） ----------
 
 // optional：選填，不顯示＊，上傳後可移除
-export function PhotoInput({ label, value, onChange, optional }: { label: string; value?: string; onChange: (v: string | undefined) => void; optional?: boolean }) {
+// watermark：見 photoWatermark；onRaw：交出原始檔，讓外層在浮水印文字改變時重蓋
+export function PhotoInput({ label, value, onChange, optional, watermark, onRaw }: {
+  label: string; value?: string; onChange: (v: string | undefined) => void; optional?: boolean; watermark: string; onRaw?: (f: File | undefined) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -256,7 +260,9 @@ export function PhotoInput({ label, value, onChange, optional }: { label: string
     if (!file) return;
     setBusy(true);
     try {
-      onChange(await compressImage(file, 1400, 0.8, ID_WATERMARK));
+      const stamped = await stampPhoto(file, watermark);
+      onRaw?.(file);
+      onChange(stamped);
     } catch {
       alert("這張照片讀不出來，請換一張或改用拍照");
     } finally {
@@ -278,7 +284,7 @@ export function PhotoInput({ label, value, onChange, optional }: { label: string
       </div>
       <input type="file" accept="image/*" onChange={onFile} className="hidden" />
       <span className="block text-[11px] text-gray-400 mt-1">
-        {value ? <span className="underline text-gray-500">點圖片可重拍　</span> : null}自動加浮水印「{ID_WATERMARK}」
+        {value ? <span className="underline text-gray-500">點圖片可重拍　</span> : null}自動加浮水印「{watermark}」
       </span>
     </label>
   );
@@ -286,59 +292,35 @@ export function PhotoInput({ label, value, onChange, optional }: { label: string
   return (
     <div>
       {input}
-      {value && <button type="button" onClick={() => onChange(undefined)} className="text-xs text-gray-500 underline py-1">移除照片</button>}
+      {value && <button type="button" onClick={() => { onRaw?.(undefined); onChange(undefined); }} className="text-xs text-gray-500 underline py-1">移除照片</button>}
     </div>
   );
 }
 
-export function compressImage(file: File, maxDim: number, quality: number, watermark?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * scale);
-      c.height = Math.round(img.height * scale);
-      const ctx = c.getContext("2d")!;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, c.width, c.height);
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      if (watermark) drawWatermark(ctx, c.width, c.height, watermark);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", quality));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("load"));
-    };
-    img.src = url;
-  });
-}
+// 與 /watermark 工具共用繪製程式，參數同該頁滑桿：紅、透明度 50%、字 3%、密度 2.0、角度 -30°
+const PHOTO_WATERMARK = { color: "#dc2626", opacity: 0.5, fontScale: 0.03, densityScale: 2, angleDeg: -30 };
+const PHOTO_EDGE = 1400;
 
-// 斜向平鋪浮水印：半透明紅字＋白邊，深淺底色都看得到；鋪滿整張避免被裁掉
-export function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: number, text: string) {
-  const size = Math.max(16, Math.round(Math.min(w, h) / 9));
-  ctx.save();
-  ctx.font = `bold ${size}px "PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = Math.max(1, size / 14);
-  ctx.strokeStyle = "rgba(255,255,255,0.45)";
-  ctx.fillStyle = "rgba(220,30,30,0.38)";
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate(-Math.PI / 7);
-  const tw = ctx.measureText(text).width;
-  const stepX = tw + size * 2;
-  const stepY = size * 3;
-  const reach = Math.hypot(w, h);
-  let row = 0;
-  for (let y = -reach; y <= reach; y += stepY, row++) {
-    const offset = row % 2 ? stepX / 2 : 0;
-    for (let x = -reach - offset; x <= reach; x += stepX) {
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
-    }
+export async function stampPhoto(file: File, text: string): Promise<string> {
+  const img = await loadImage(file);
+  try {
+    const src = sourceSize(img);
+    const { w, h } = outputSize(src.w, src.h, PHOTO_EDGE);
+    // 先鋪白底：透明 PNG 直接轉 JPEG 會變黑底
+    const flat = document.createElement("canvas");
+    flat.width = w;
+    flat.height = h;
+    const ctx = flat.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const c = document.createElement("canvas");
+    drawWatermarked(c, flat, { ...PHOTO_WATERMARK, text }, PHOTO_EDGE);
+    // 一份契約最多 6 張照片，Vercel 單次請求上限 4.5MB：太大就再降畫質
+    let out = c.toDataURL("image/jpeg", 0.8);
+    for (let q = 0.7; out.length > MAX_PHOTO && q >= 0.3; q -= 0.1) out = c.toDataURL("image/jpeg", q);
+    return out;
+  } finally {
+    releaseImage(img);
   }
-  ctx.restore();
 }

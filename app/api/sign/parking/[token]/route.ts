@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  OPTIONAL_IMAGES,
   PARTY_KEYS,
+  PRE_UPLOAD_KEYS,
   ROLE_IMAGE_KEYS,
   applyParty,
   maskId,
@@ -14,7 +14,7 @@ import { callParkingScript } from "@/lib/parking-server";
 import { TOKEN_RE, finalizeRemote, type RemoteData } from "@/lib/parking-remote-server";
 
 // 遠端簽署（公開，不需登入）：憑連結裡的隨機權杖讀取契約、送出簽名與身分證。
-// 權杖 192 位元亂數，猜不到；對方的身分證字號在預覽時遮罩，對方的影像一律不回傳。
+// 權杖 192 位元亂數，猜不到；對方的身分證字號在預覽時遮罩，對方的簽名與身分證影像一律不回傳（權狀、存摺例外：要給雙方確認）。
 export const maxDuration = 60;
 
 const DATA_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
@@ -58,6 +58,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       fields,
       myInfo,
       audit: d.audit,
+      attachments: d.attachments || {},
+      uploaded: d.uploaded || [],
     },
   });
 }
@@ -81,7 +83,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const clean: ContractImages = {};
     for (const k of ROLE_IMAGE_KEYS[role]) {
       const v = images?.[k];
-      if (!v && OPTIONAL_IMAGES.includes(k)) continue;
+      if (!v && PRE_UPLOAD_KEYS.includes(k)) continue; // 可能建立時已上傳；真的缺少由 Apps Script 擋
       if (!v || !DATA_URL.test(v) || v.length > MAX_IMAGE) {
         return NextResponse.json({ ok: false, error: "簽名或證件照片不完整，請重新操作" }, { status: 400 });
       }
