@@ -6,6 +6,7 @@ import { RemoteLinks, type RemoteRec } from "@/components/parking-remote-links";
 import type { Lease } from "@/lib/parking";
 import {
   CONTRACT_CSS,
+  LESSEE_FIELD_LABELS,
   contractBodyHtml,
   contractDefaults,
   contractSummary,
@@ -59,7 +60,7 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
 
   const fieldMissing = validateContract(fields, {
     sigReview: "x", sigLessor: "x", sigLessee: "x", idLessorFront: "x", idLessorBack: "x", idLesseeFront: "x", idLesseeBack: "x",
-  });
+  }).filter(x => !LESSEE_FIELD_LABELS.includes(x)); // 乙方資料到簽名步驟才必填
   const allMissing = validateContract(fields, images);
   const remoteMissing = validateRemoteFields(fields);
   const { months, periods, cycle } = contractSummary(fields);
@@ -88,7 +89,7 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
 
   const createRemote = async () => {
     if (remoteMissing.length) return setError("還缺：" + remoteMissing.join("、"));
-    if (!confirm(`產生遠端簽署連結？\n甲方 ${fields.lessorName}、乙方 ${fields.lesseeName} 各一個連結，14 天內有效。\n（契約內容以目前填寫的為準，送出後不能再改；要改請作廢後重建）`)) return;
+    if (!confirm(`產生遠端簽署連結？\n甲方 ${fields.lessorName}、乙方 ${fields.lesseeName || "（姓名由本人填寫）"} 各一個連結，14 天內有效。\n（契約內容以目前填寫的為準，送出後不能再改；要改請作廢後重建）`)) return;
     setBusy(true);
     setError("");
     try {
@@ -133,7 +134,7 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
         <div className="bg-white border border-gray-200 rounded-xl p-6 text-center">
           <div className="text-4xl mb-2">✅</div>
           <h2 className="text-lg font-bold text-gray-800 mb-1">簽約完成（{result.id}）</h2>
-          <p className="text-sm text-gray-500 mb-5">契約 PDF、簽名與身分證影像已存到雲端硬碟「車位契約」資料夾。</p>
+          <p className="text-sm text-gray-500 mb-5">契約 PDF、簽名與證件影像已存到雲端硬碟「車位契約」資料夾。</p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
             <a href={result.pdfUrl} target="_blank" rel="noreferrer" className="bg-blue-500 text-white rounded-lg px-4 py-2.5 text-sm font-medium">📄 開啟契約 PDF</a>
             <a href={result.folderUrl} target="_blank" rel="noreferrer" className="border border-gray-300 rounded-lg px-4 py-2.5 text-sm">📁 開啟資料夾</a>
@@ -155,6 +156,14 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
         </div>
 
         <Card title="乙方（承租人）">
+          <div className="mb-4">
+            <Grid>
+              <F label="姓名" req><input value={fields.lesseeName} onChange={set("lesseeName")} className={inputCls} /></F>
+              <F label="身分證字號" req><input value={fields.lesseeId} onChange={set("lesseeId")} autoCapitalize="characters" className={inputCls} /></F>
+              <F label="戶籍住址" req><input value={fields.lesseeAddr} onChange={set("lesseeAddr")} className={inputCls} /></F>
+              <F label="聯絡電話" req><input value={fields.lesseePhone} onChange={set("lesseePhone")} inputMode="tel" className={inputCls} /></F>
+            </Grid>
+          </div>
           <SignaturePad label="審閱簽名（契約開頭「乙方簽名」）" value={images.sigReview} onChange={v => setImage("sigReview", v)} />
           <SignaturePad label="立契約書人簽名" value={images.sigLessee} onChange={v => setImage("sigLessee", v)} />
           <div className="grid grid-cols-2 gap-3">
@@ -169,6 +178,10 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
             <PhotoInput label="身分證正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} />
             <PhotoInput label="身分證反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} />
           </div>
+          <div className="mt-4 sm:w-1/2">
+            <PhotoInput label="車位權狀" optional value={images.deedLessor} onChange={v => setImage("deedLessor", v)} />
+          </div>
+          <p className="text-xs text-gray-500 mt-2">有上傳才會附在契約 PDF 最後一頁，乙方也會拿到這份影本。</p>
         </Card>
 
         {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
@@ -192,14 +205,14 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
       <Card title="雙方">
         <Grid>
           <F label="甲方（出租人）姓名" req><input value={fields.lessorName} onChange={set("lessorName")} className={inputCls} /></F>
-          <F label="乙方（承租人）姓名" req><input value={fields.lesseeName} onChange={set("lesseeName")} className={inputCls} /></F>
-          <p className="sm:col-span-2 text-xs text-gray-400 -mb-1">遠端簽署時，雙方的身分證字號、戶籍住址、電話可留空，由本人在簽署連結裡自己填。</p>
+          <F label="乙方（承租人）姓名"><input value={fields.lesseeName} onChange={set("lesseeName")} className={inputCls} /></F>
+          <p className="sm:col-span-2 text-xs text-gray-400 -mb-1">乙方資料都可留空，簽署時由乙方自己填（那時才必填）。甲方的身分證字號、戶籍住址、電話，遠端簽署時也可留空。</p>
           <F label="甲方身分證字號" req><input value={fields.lessorId} onChange={set("lessorId")} autoCapitalize="characters" className={inputCls} /></F>
-          <F label="乙方身分證字號" req><input value={fields.lesseeId} onChange={set("lesseeId")} autoCapitalize="characters" className={inputCls} /></F>
+          <F label="乙方身分證字號"><input value={fields.lesseeId} onChange={set("lesseeId")} autoCapitalize="characters" className={inputCls} /></F>
           <F label="甲方戶籍住址" req><input value={fields.lessorAddr} onChange={set("lessorAddr")} className={inputCls} /></F>
-          <F label="乙方戶籍住址" req><input value={fields.lesseeAddr} onChange={set("lesseeAddr")} className={inputCls} /></F>
+          <F label="乙方戶籍住址"><input value={fields.lesseeAddr} onChange={set("lesseeAddr")} className={inputCls} /></F>
           <F label="甲方電話" req><input value={fields.lessorPhone} onChange={set("lessorPhone")} inputMode="tel" className={inputCls} /></F>
-          <F label="乙方電話" req><input value={fields.lesseePhone} onChange={set("lesseePhone")} inputMode="tel" className={inputCls} /></F>
+          <F label="乙方電話"><input value={fields.lesseePhone} onChange={set("lesseePhone")} inputMode="tel" className={inputCls} /></F>
         </Grid>
       </Card>
 

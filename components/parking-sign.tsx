@@ -245,9 +245,10 @@ function trimmedPng(c: HTMLCanvasElement): string {
   return out.toDataURL("image/png");
 }
 
-// ---------- 身分證拍照／上傳（自動壓縮） ----------
+// ---------- 身分證／權狀拍照上傳（自動壓縮） ----------
 
-export function PhotoInput({ label, value, onChange }: { label: string; value?: string; onChange: (v: string | undefined) => void }) {
+// optional：選填，不顯示＊，上傳後可移除
+export function PhotoInput({ label, value, onChange, optional }: { label: string; value?: string; onChange: (v: string | undefined) => void; optional?: boolean }) {
   const [busy, setBusy] = useState(false);
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -262,9 +263,11 @@ export function PhotoInput({ label, value, onChange }: { label: string; value?: 
       setBusy(false);
     }
   };
-  return (
+  const input = (
     <label className="block cursor-pointer">
-      <span className="block text-xs text-gray-600 mb-1">{label}<span className="text-red-500"> ＊</span></span>
+      <span className="block text-xs text-gray-600 mb-1">
+        {label}{optional ? <span className="text-gray-400">（選填）</span> : <span className="text-red-500"> ＊</span>}
+      </span>
       <div className="aspect-[1.58] bg-white border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center overflow-hidden">
         {value ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -278,6 +281,13 @@ export function PhotoInput({ label, value, onChange }: { label: string; value?: 
         {value ? <span className="underline text-gray-500">點圖片可重拍　</span> : null}自動加浮水印「{ID_WATERMARK}」
       </span>
     </label>
+  );
+  if (!optional) return input;
+  return (
+    <div>
+      {input}
+      {value && <button type="button" onClick={() => onChange(undefined)} className="text-xs text-gray-500 underline py-1">移除照片</button>}
+    </div>
   );
 }
 

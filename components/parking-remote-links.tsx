@@ -24,7 +24,7 @@ export function signUrl(token: string) {
 }
 
 function message(name: string, role: string, spot: string, url: string, expiresAt: string) {
-  return `【停車位租賃契約線上簽署】\n${name} 您好，這是車位 ${spot} 的租賃契約（您是${role}）。\n請點連結閱讀契約、填寫資料、簽名並上傳身分證，${expiresAt} 前有效：\n${url}`;
+  return `【停車位租賃契約線上簽署】\n${name ? name + " " : ""}您好，這是車位 ${spot} 的租賃契約（您是${role}）。\n請點連結閱讀契約、填寫資料、簽名並上傳身分證，${expiresAt} 前有效：\n${url}`;
 }
 
 export function RemoteLinks({ rec, compact }: { rec: RemoteRec; compact?: boolean }) {
@@ -59,7 +59,7 @@ function LinkRow({
   return (
     <div className="border border-gray-200 rounded-lg p-2.5 bg-white">
       <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="text-gray-800">{role} <b>{name}</b></span>
+        <span className="text-gray-800">{role} {name ? <b>{name}</b> : <span className="text-gray-400">（姓名待本人填寫）</span>}</span>
         {signedAt ? <span className="text-xs text-emerald-600">✓ 已簽 {signedAt.slice(5, 16)}</span> : <span className="text-xs text-amber-600">未簽</span>}
       </div>
       {!compact && <div className="text-xs text-gray-400 break-all mt-1">{url}</div>}

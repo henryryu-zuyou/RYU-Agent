@@ -297,6 +297,11 @@ function saveContract_(c) {
 
 // ---------- 遠端簽署 ----------
 
+// 選填影像：有傳才存
+const OPTIONAL_ROLE_IMAGES = {
+  lessor: { deedLessor: '車位權狀' },
+  lessee: {},
+};
 const ROLE_IMAGES = {
   lessor: { sigLessor: '甲方簽名', idLessorFront: '甲方身分證正面', idLessorBack: '甲方身分證反面' },
   lessee: { sigReview: '乙方審閱簽名', sigLessee: '乙方簽名', idLesseeFront: '乙方身分證正面', idLesseeBack: '乙方身分證反面' },
@@ -421,8 +426,21 @@ function submitRemote_(req) {
   if (o.expiresAt && today_() > o.expiresAt) throw new Error('連結已過期，請聯絡承辦人重新產生');
   if (o[role + 'SignedAt']) throw new Error('您已經簽署過了');
 
-  const need = ROLE_IMAGES[role];
+  // 管理端沒填乙方姓名：由乙方簽署時自己填，已填的不能改
+  const f = parse_(o.fields, {});
+  if (role === 'lessee' && !String(f.lesseeName || '').trim()) {
+    const name = String((req.info && req.info.name) || '').trim();
+    if (!name) throw new Error('請填寫姓名');
+    f.lesseeName = name;
+    o.fields = JSON.stringify(f);
+    o.lesseeName = name;
+  }
+
   const imgs = req.images || {};
+  const need = Object.assign({}, ROLE_IMAGES[role]);
+  Object.keys(OPTIONAL_ROLE_IMAGES[role]).forEach(k => {
+    if (imgs[k]) need[k] = OPTIONAL_ROLE_IMAGES[role][k];
+  });
   const folder = DriveApp.getFolderById(o.folderId);
   const files = parse_(o.files, {});
   Object.keys(need).forEach(k => {

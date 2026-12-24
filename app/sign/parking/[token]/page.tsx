@@ -3,6 +3,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import { Card, F, Grid, PhotoInput, SignaturePad, inputCls } from "@/components/parking-sign";
 import {
   CONTRACT_CSS,
+  OPTIONAL_IMAGES,
   ROLE_IMAGE_KEYS,
   ROLE_LABEL,
   applyParty,
@@ -58,6 +59,8 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
   if (!data) return <Shell><p className="text-gray-500 text-sm">讀取中…</p></Shell>;
 
   const { role, fields } = data;
+  // 管理端沒填乙方姓名 → 由乙方自己填
+  const askName = role === "lessee" && !fields.lesseeName.trim();
   const name = role === "lessor" ? fields.lessorName : fields.lesseeName;
   const pdfLink = `/api/sign/parking/${encodeURIComponent(token)}/pdf`;
 
@@ -88,9 +91,11 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
   }
   if (data.expired) return <Shell><Notice icon="⌛" title="連結已過期" text={`這個連結的簽署期限是 ${data.expiresAt}，請聯絡承辦人重新產生。`} /></Shell>;
 
-  const preview = applyParty(fields, role, info);
-  const needImages = ROLE_IMAGE_KEYS[role];
+  const signName = askName ? (info.name || "").trim() : name;
+  const preview = applyParty(askName ? { ...fields, lesseeName: signName } : fields, role, info);
+  const needImages = ROLE_IMAGE_KEYS[role].filter(k => !OPTIONAL_IMAGES.includes(k));
   const missing = [
+    ...(signName ? [] : ["姓名"]),
     ...validateParty(info),
     ...needImages.filter(k => !images[k]).map(k => IMAGE_NAME[k]),
     ...(agree ? [] : ["勾選同意"]),
@@ -122,7 +127,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
     <Shell>
       <style dangerouslySetInnerHTML={{ __html: CONTRACT_CSS }} />
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4 text-sm text-blue-900">
-        <b>{name}</b> 您好，這是 <b>{fields.spotAddress} {fields.spot}</b> 的停車位租賃契約，您是<b>{ROLE_LABEL[role]}</b>。
+        {name && <b>{name} </b>}您好，這是 <b>{fields.spotAddress} {fields.spot}</b> 的停車位租賃契約，您是<b>{ROLE_LABEL[role]}</b>。
         <br />請閱讀契約全文，填寫資料、簽名並上傳身分證，於 <b>{data.expiresAt}</b> 前完成。
         {data.otherSignedAt && <><br /><span className="text-emerald-700">✓ 對方已於 {data.otherSignedAt} 簽署</span></>}
       </div>
@@ -136,7 +141,11 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
 
       <Card title={`② ${ROLE_LABEL[role]}資料`}>
         <Grid>
-          <F label="姓名"><input value={name} disabled className={inputCls + " bg-gray-100 text-gray-500"} /></F>
+          {askName ? (
+            <F label="姓名" req><input value={info.name || ""} onChange={e => setInfo(i => ({ ...i, name: e.target.value }))} maxLength={50} className={inputCls} /></F>
+          ) : (
+            <F label="姓名"><input value={name} disabled className={inputCls + " bg-gray-100 text-gray-500"} /></F>
+          )}
           <F label="身分證字號" req>
             <input value={info.id} onChange={e => setInfo(i => ({ ...i, id: e.target.value.toUpperCase() }))} autoCapitalize="characters" maxLength={10} className={inputCls} />
           </F>
@@ -145,7 +154,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
           </div>
           <F label="聯絡電話" req><input value={info.phone} onChange={e => setInfo(i => ({ ...i, phone: e.target.value }))} inputMode="tel" className={inputCls} /></F>
         </Grid>
-        <p className="text-xs text-gray-400 mt-2">姓名有誤請聯絡承辦人修改。</p>
+        {!askName && <p className="text-xs text-gray-400 mt-2">姓名有誤請聯絡承辦人修改。</p>}
       </Card>
 
       <Card title="③ 簽名">
@@ -177,6 +186,15 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
         <p className="text-xs text-gray-500 mt-2">照片會在您的手機上先加上浮水印再上傳，僅作為本契約附件。</p>
       </Card>
 
+      {role === "lessor" && (
+        <Card title="⑤ 車位權狀（選填）">
+          <div className="sm:w-1/2">
+            <PhotoInput label="權狀照片" optional value={images.deedLessor} onChange={v => setImage("deedLessor", v)} />
+          </div>
+          <p className="text-xs text-gray-500 mt-2">有上傳才會附在契約 PDF 最後一頁，乙方也會拿到這份影本。</p>
+        </Card>
+      )}
+
       <label className="flex items-start gap-2 bg-white border border-gray-200 rounded-xl p-4 mb-4 text-sm text-gray-700">
         <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-1 w-4 h-4" />
         <span>我已詳細閱讀並同意本契約全部條款，上方簽名為本人親簽，並同意以電子方式簽署本契約。</span>
@@ -200,6 +218,7 @@ const IMAGE_NAME: Record<ContractImageKey, string> = {
   idLessorBack: "身分證反面",
   idLesseeFront: "身分證正面",
   idLesseeBack: "身分證反面",
+  deedLessor: "車位權狀",
 };
 
 function Shell({ children }: { children: React.ReactNode }) {

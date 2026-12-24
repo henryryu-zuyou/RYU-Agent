@@ -39,7 +39,8 @@ export type ContractImageKey =
   | "idLessorFront"
   | "idLessorBack"
   | "idLesseeFront"
-  | "idLesseeBack";
+  | "idLesseeBack"
+  | "deedLessor";
 
 export type ContractImages = Partial<Record<ContractImageKey, string>>; // data URL
 
@@ -51,7 +52,11 @@ export const IMAGE_LABELS: Record<ContractImageKey, string> = {
   idLessorBack: "甲方身分證反面",
   idLesseeFront: "乙方身分證正面",
   idLesseeBack: "乙方身分證反面",
+  deedLessor: "車位權狀",
 };
+
+// 選填的影像：沒上傳也能簽約，契約不會出現該附件
+export const OPTIONAL_IMAGES: ContractImageKey[] = ["deedLessor"];
 
 // 這些欄位會存進「契約紀錄」，下次同一筆租約續約時自動帶入（不含身分證字號／戶籍地址等個資）
 export const REUSABLE_KEYS: (keyof ContractFields)[] = ["spotAddress", "payMethod", "bankName", "bankAccount", "payOther", "handover"];
@@ -149,7 +154,7 @@ export function validateContract(f: ContractFields, images: ContractImages): str
   if (f.payMethod === "轉帳" && (!f.bankName.trim() || !f.bankAccount.trim())) missing.push("轉帳銀行與帳號");
   if (f.payMethod === "其他" && !f.payOther.trim()) missing.push("其他付款方式說明");
   (Object.keys(IMAGE_LABELS) as ContractImageKey[]).forEach(k => {
-    if (!images[k]) missing.push(IMAGE_LABELS[k]);
+    if (!images[k] && !OPTIONAL_IMAGES.includes(k)) missing.push(IMAGE_LABELS[k]);
   });
   return missing;
 }
@@ -157,14 +162,15 @@ export function validateContract(f: ContractFields, images: ContractImages): str
 // ---------- 遠端簽署 ----------
 
 export type SignRole = "lessor" | "lessee";
-export type PartyInfo = { id: string; addr: string; phone: string };
+// name：只有管理端沒填乙方姓名時，才由乙方在簽署連結自己填
+export type PartyInfo = { id: string; addr: string; phone: string; name?: string };
 export type SignAudit = Partial<Record<SignRole, { signedAt: string; ip: string } | null>>;
 
 export const ROLE_LABEL: Record<SignRole, string> = { lessor: "甲方（出租人）", lessee: "乙方（承租人）" };
 
-// 各方要自己簽／拍的影像
+// 各方要自己簽／拍的影像（含選填，選填見 OPTIONAL_IMAGES）
 export const ROLE_IMAGE_KEYS: Record<SignRole, ContractImageKey[]> = {
-  lessor: ["sigLessor", "idLessorFront", "idLessorBack"],
+  lessor: ["sigLessor", "idLessorFront", "idLessorBack", "deedLessor"],
   lessee: ["sigReview", "sigLessee", "idLesseeFront", "idLesseeBack"],
 };
 
@@ -175,9 +181,13 @@ export const PARTY_KEYS: Record<SignRole, { id: keyof ContractFields; addr: keyo
 };
 const PERSONAL = new Set<keyof ContractFields>(["lessorId", "lessorAddr", "lessorPhone", "lesseeId", "lesseeAddr", "lesseePhone"]);
 
-// 建立遠端簽署連結前要填好的（不含雙方身分證字號／地址／電話）
+// 乙方欄位：管理端填寫時都可留空，簽署時（遠端連結或現場簽名）才必填
+export const LESSEE_KEYS: (keyof ContractFields)[] = ["lesseeName", "lesseeId", "lesseeAddr", "lesseePhone"];
+export const LESSEE_FIELD_LABELS = REQUIRED.filter(([k]) => LESSEE_KEYS.includes(k)).map(([, label]) => label);
+
+// 建立遠端簽署連結前要填好的（不含乙方姓名、雙方身分證字號／地址／電話）
 export function validateRemoteFields(f: ContractFields): string[] {
-  const missing = REQUIRED.filter(([k]) => !PERSONAL.has(k) && !String(f[k] || "").trim()).map(([, label]) => label);
+  const missing = REQUIRED.filter(([k]) => !PERSONAL.has(k) && k !== "lesseeName" && !String(f[k] || "").trim()).map(([, label]) => label);
   if (f.payMethod === "轉帳" && (!f.bankName.trim() || !f.bankAccount.trim())) missing.push("轉帳銀行與帳號");
   if (f.payMethod === "其他" && !f.payOther.trim()) missing.push("其他付款方式說明");
   return missing;
@@ -241,6 +251,36 @@ function sigImg(src: string | undefined, alt: string) {
   return `<img class="sig" src="${src}" alt="${esc(alt)}" width="${w}" height="${h}" style="width:${w}px;height:${h}px">`;
 }
 
+// 讀 JPEG 的寬高（照片一律壓成 JPEG）：逐段找 SOF；讀不到回 null
+function jpegSize(dataUrl: string): { w: number; h: number } | null {
+  const m = /^data:image\/jpeg;base64,/.exec(dataUrl);
+  if (!m) return null;
+  try {
+    const b64 = dataUrl.slice(m[0].length, m[0].length + 87380);
+    const bin = atob(b64.slice(0, b64.length - (b64.length % 4)));
+    const u16 = (o: number) => (bin.charCodeAt(o) << 8) | bin.charCodeAt(o + 1);
+    for (let o = 2; o + 9 < bin.length && bin.charCodeAt(o) === 0xff; o += 2 + u16(o + 2)) {
+      const t = bin.charCodeAt(o + 1);
+      if (t >= 0xc0 && t <= 0xc3) return { w: u16(o + 7), h: u16(o + 5) };
+    }
+  } catch {}
+  return null;
+}
+
+// 權狀影本：獨立一頁，依原比例縮進 600×800（直式照片才不會超出 A4 被切頁）；沒上傳就不出現
+function deedHtml(src: string | undefined): string {
+  if (!src) return "";
+  const size = jpegSize(src) || pngSize(src) || { w: 600, h: 800 };
+  const scale = Math.min(600 / size.w, 800 / size.h);
+  const w = Math.round(size.w * scale);
+  const h = Math.round(size.h * scale);
+  return `
+<div class="ids">
+<h2>附件：車位權狀影本</h2>
+<p><img class="deed" src="${src}" alt="車位權狀" width="${w}" height="${h}" style="width:${w}px;height:${h}px"></p>
+</div>`;
+}
+
 function img(src: string | undefined, cls: string, alt: string) {
   if (cls === "sig") return sigImg(src, alt);
   return src ? `<img class="${cls}" src="${src}" alt="${esc(alt)}">` : `<span class="${cls} placeholder">${esc(alt)}</span>`;
@@ -265,6 +305,7 @@ export const CONTRACT_CSS = `
 .pc .idrow{display:flex;gap:12px;margin:8px 0 18px}
 .pc .idrow div{flex:1;text-align:center;font-size:12px;color:#444}
 .pc .id{width:100%;max-height:220px;object-fit:contain;border:1px solid #ccc}
+.pc .deed{max-width:100%;object-fit:contain}
 .pc .id.placeholder{display:flex;align-items:center;justify-content:center;height:140px;border:1px dashed #bbb;color:#bbb}
 `;
 
@@ -397,7 +438,7 @@ ${auditHtml(f, audit)}
 <div class="idrow"><div>${img(images.idLessorFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLessorBack, "id", "身分證反面")}<br>反面</div></div>
 <p>乙方（承租人）</p>
 <div class="idrow"><div>${img(images.idLesseeFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLesseeBack, "id", "身分證反面")}<br>反面</div></div>
-</div>
+</div>${deedHtml(images.deedLessor)}
 </div>`;
 }
 

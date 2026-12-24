@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  OPTIONAL_IMAGES,
   PARTY_KEYS,
   ROLE_IMAGE_KEYS,
   applyParty,
@@ -73,15 +74,16 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     };
     if (!agree) return NextResponse.json({ ok: false, error: "請勾選同意契約內容" }, { status: 400 });
     if (role !== "lessor" && role !== "lessee") return NextResponse.json({ ok: false, error: "資料不完整" }, { status: 400 });
-    const party: PartyInfo = { id: String(info?.id || "").trim().toUpperCase(), addr: String(info?.addr || ""), phone: String(info?.phone || "") };
+    const party: PartyInfo = { id: String(info?.id || "").trim().toUpperCase(), addr: String(info?.addr || ""), phone: String(info?.phone || ""), name: String(info?.name || "").trim().slice(0, 50) };
     const bad = validateParty(party);
     if (bad.length) return NextResponse.json({ ok: false, error: "請確認：" + bad.join("、") }, { status: 400 });
 
     const clean: ContractImages = {};
     for (const k of ROLE_IMAGE_KEYS[role]) {
       const v = images?.[k];
+      if (!v && OPTIONAL_IMAGES.includes(k)) continue;
       if (!v || !DATA_URL.test(v) || v.length > MAX_IMAGE) {
-        return NextResponse.json({ ok: false, error: "簽名或身分證照片不完整，請重新操作" }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "簽名或證件照片不完整，請重新操作" }, { status: 400 });
       }
       clean[k] = v;
     }
