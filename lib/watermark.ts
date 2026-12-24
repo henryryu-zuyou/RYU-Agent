@@ -8,6 +8,7 @@ export type WatermarkOptions = {
   fontScale: number; // 字級 = 圖寬 × fontScale
   densityScale: number; // 間距倍率，越小越密
   angleDeg: number; // 傾斜角度（度）。0 為水平，負值往左上傾
+  outline?: string; // 文字外框顏色；不給就不描邊
 };
 
 /** 可以拿來當浮水印底圖的來源。PDF 頁面渲染後即為 canvas。 */
@@ -113,6 +114,7 @@ function buildTile(
   densityScale: number,
   text: string,
   color: string,
+  outline?: string,
 ) {
   const measure = document.createElement("canvas").getContext("2d");
   if (!measure) throw new Error("無法建立 canvas context");
@@ -134,11 +136,23 @@ function buildTile(
   t.fillStyle = color; // 直接用目標顏色畫，透明度另由 globalAlpha 控制
   t.textBaseline = "middle";
 
+  // 外框往字外長約 0.1 個字級；整體右移一個框寬，左緣才不會被 tile 邊界切掉
+  const pad = outline ? Math.ceil(fontPx * 0.1) : 0;
+  const put = (x: number, y: number) => {
+    if (outline) {
+      t.strokeStyle = outline;
+      t.lineWidth = pad * 2;
+      t.lineJoin = "round";
+      t.strokeText(text, x + pad, y);
+    }
+    t.fillText(text, x + pad, y);
+  };
+
   // 第一行：從 tile 左緣起。橫向重複時左右兩端會自然接續。
-  t.fillText(text, 0, rowH * 0.5);
+  put(0, rowH * 0.5);
   // 第二行：水平偏移半個 tile。畫兩次讓被切斷的那半在另一側接回，維持無縫。
-  t.fillText(text, tileW / 2, rowH * 1.5);
-  t.fillText(text, -tileW / 2, rowH * 1.5);
+  put(tileW / 2, rowH * 1.5);
+  put(-tileW / 2, rowH * 1.5);
 
   return tile;
 }
@@ -168,7 +182,7 @@ export function drawWatermarked(
 
   // 字級依圖寬比例，讓 4032px 手機照與 1200px 掃描檔的浮水印視覺大小一致
   const fontPx = Math.max(10, Math.round(w * opts.fontScale));
-  const tile = buildTile(fontPx, opts.densityScale, text, opts.color);
+  const tile = buildTile(fontPx, opts.densityScale, text, opts.color, opts.outline);
   const pattern = ctx.createPattern(tile, "repeat");
   if (!pattern) return;
 

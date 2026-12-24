@@ -297,8 +297,8 @@ export function PhotoInput({ label, value, onChange, optional, watermark, onRaw 
   );
 }
 
-// 與 /watermark 工具共用繪製程式，參數同該頁滑桿：紅、透明度 50%、字 3%、密度 2.0、角度 -30°
-const PHOTO_WATERMARK = { color: "#dc2626", opacity: 0.5, fontScale: 0.03, densityScale: 2, angleDeg: -30 };
+// 與 /watermark 工具共用繪製程式，參數同該頁滑桿：紅、透明度 50%、字 3%、密度 2.0、角度 -30°；另加白色外框，紅底文件才看得清楚
+const PHOTO_WATERMARK = { color: "#dc2626", outline: "#ffffff", opacity: 0.5, fontScale: 0.03, densityScale: 2, angleDeg: -30 };
 const PHOTO_EDGE = 1400;
 
 export async function stampPhoto(file: File, text: string): Promise<string> {
