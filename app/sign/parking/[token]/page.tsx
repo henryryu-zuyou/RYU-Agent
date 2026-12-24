@@ -87,7 +87,16 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
               ? "雙方都已簽署，契約正在產生中，承辦人完成後會通知您。"
               : `簽署時間 ${data.mySignedAt}。等待${role === "lessor" ? "乙方（承租人）" : "甲方（出租人）"}簽署，完成後再開這個連結即可下載契約。`
           }
-        />
+        >
+          {role === "lessor" && data.status === "待簽署" && !data.expired && (
+            <div className="mt-5 border-t border-gray-100 pt-4">
+              <p className="text-sm font-semibold text-gray-700">乙方想簽紙本？</p>
+              <p className="text-sm text-gray-500 mt-1">下載已有您簽名的契約，印 2 份給乙方簽名、填寫資料並貼上身分證影本，雙方各留一份。</p>
+              <a href={pdfLink + "?paper=1"} target="_blank" rel="noreferrer" className="inline-block mt-3 bg-blue-500 text-white rounded-lg px-5 py-2.5 text-sm font-medium">📄 下載 PDF</a>
+              <p className="text-xs text-gray-400 mt-2">產生約需 10～30 秒，請在新分頁稍候。</p>
+            </div>
+          )}
+        </Notice>
       </Shell>
     );
   }

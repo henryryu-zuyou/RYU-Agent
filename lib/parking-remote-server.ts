@@ -61,3 +61,15 @@ export async function finalizeRemote(remoteId: string) {
     reuse: JSON.stringify(reuse),
   });
 }
+
+// 紙本版 PDF：甲方已線上簽、乙方要簽紙本時，由甲方憑自己的連結下載。
+// 只轉檔不存檔，也不改變簽署狀態；簽約日期留白手寫。
+export async function paperPdf(signToken: string) {
+  const g = await callParkingScript({ action: "getRemote", signToken, withImages: true });
+  if (!g.ok) return g;
+  const d = g.data as RemoteData;
+  if (d.role !== "lessor") return { ok: false, error: "只有甲方可以下載紙本簽署版" };
+  if (d.remote.status !== "待簽署" || !d.remote.lessorSignedAt) return { ok: false, error: "甲方簽署後、乙方尚未簽署時才能下載紙本簽署版" };
+  const f = applyParty({ ...d.fields, signDate: "" }, "lessor", d.lessorInfo);
+  return callParkingScript({ action: "paperPdf", signToken, html: contractDocumentHtml(f, d.images || {}, d.audit, true) });
+}

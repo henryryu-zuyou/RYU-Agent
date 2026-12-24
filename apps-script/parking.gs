@@ -9,7 +9,7 @@
  * my-portal 從伺服器端 POST JSON：{ token, action, ... }
  *   action = list | createLease | updateLease | deleteLease | addPayment | deletePayment | saveContract
  *          （遠端簽署人的連結權杖用 signToken 傳，避免跟 API token 撞名）
- *          | createRemote | getRemote | submitRemote | finalizeRemote | cancelRemote | getRemotePdf
+ *          | createRemote | getRemote | submitRemote | finalizeRemote | cancelRemote | getRemotePdf | paperPdf
  *
  * 遠端簽署（「遠端簽署」分頁）：my-portal 建立一筆待簽契約＋甲乙方各一組隨機連結權杖；
  * 雙方各自用連結簽名、上傳身分證（影像先存進「車位契約/待簽_R00x…」資料夾），
@@ -132,6 +132,7 @@ function doPost(e) {
     if (req.action === 'list') return json_({ ok: true, data: listAll_() });
     if (req.action === 'getRemote') return json_({ ok: true, data: getRemote_(req) });
     if (req.action === 'getRemotePdf') return json_({ ok: true, data: getRemotePdf_(req.signToken) });
+    if (req.action === 'paperPdf') return json_({ ok: true, data: paperPdf_(req) });
 
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -564,6 +565,19 @@ function getRemotePdf_(token) {
   if (Date.now() - done.getTime() > 30 * 86400000) throw new Error('下載期限已過，請聯絡承辦人索取');
   const blob = DriveApp.getFileById(o.pdfFileId).getBlob();
   return { name: blob.getName(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// 甲方已線上簽、乙方要簽紙本：把 my-portal 組好的 HTML 轉成 PDF 回傳（不存檔、不改狀態）
+function paperPdf_(req) {
+  const found = findRemote_({ token: req.signToken });
+  if (!found || found.role !== 'lessor') throw new Error('連結無效');
+  const o = found.obj;
+  if (o.status !== '待簽署' || !o.lessorSignedAt) throw new Error('目前無法下載紙本簽署版');
+  if (o.expiresAt && today_() > o.expiresAt) throw new Error('連結已過期，請重新產生');
+  if (!req.html) throw new Error('缺少契約內容');
+  const name = '停車位租賃契約書_紙本簽署_' + [o.leaseId, o.spot, o.lesseeName].filter(Boolean).join('_');
+  const pdf = Utilities.newBlob(req.html, 'text/html', name + '.html').getAs('application/pdf');
+  return { name: name + '.pdf', base64: Utilities.base64Encode(pdf.getBytes()) };
 }
 
 function today_() {

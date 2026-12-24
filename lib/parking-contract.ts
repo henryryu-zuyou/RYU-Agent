@@ -328,7 +328,15 @@ function auditHtml(f: ContractFields, audit?: SignAudit): string {
   return `<div class="audit"><p>電子簽署紀錄：</p><ul>${line("lessor", f.lessorName)}${line("lessee", f.lesseeName)}</ul></div>`;
 }
 
-export function contractBodyHtml(f: ContractFields, images: ContractImages = {}, audit?: SignAudit): string {
+// paper：甲方已線上簽、乙方改簽紙本的列印版。乙方沒填的地方印成手寫底線（直接用全形底線字元，不靠 CSS，轉 PDF 才穩）
+export function contractBodyHtml(f: ContractFields, images: ContractImages = {}, audit?: SignAudit, paper = false): string {
+  const hand = (s: string, n: number) => (paper && !String(s || "").trim() ? "＿".repeat(n) : v(s));
+  const handSig = (src: string | undefined, alt: string) => (paper && !src ? "＿".repeat(12) : img(src, "sig", alt));
+  const gap = paper ? ' style="margin:20px 0"' : ""; // 手寫欄要留高一點
+  const signDate = paper && !f.signDate ? "＿＿＿ 年 ＿＿ 月 ＿＿ 日" : v(roc(f.signDate));
+  const lesseeIds = paper && !images.idLesseeFront && !images.idLesseeBack
+    ? `<table border="1" cellspacing="0" cellpadding="0" width="640" style="border-collapse:collapse;width:640px"><tr>${["正面", "反面"].map(s => `<td width="320" height="200" align="center" valign="middle" style="width:320px;height:200px;color:#999;font-size:12px">身分證${s}影本黏貼處</td>`).join("")}</tr></table>`
+    : `<div class="idrow"><div>${img(images.idLesseeFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLesseeBack, "id", "身分證反面")}<br>反面</div></div>`;
   const { cycle, months, periods } = contractSummary(f);
   const pay =
     f.payMethod === "現金"
@@ -340,10 +348,10 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {},
   return `<div class="pc">
 <h1>停車位租賃契約書</h1>
 <p>立契約書人：出租人 ${v(f.lessorName)}（以下簡稱甲方）</p>
-<p>立契約書人：承租人 ${v(f.lesseeName)}（以下簡稱乙方）</p>
+<p>立契約書人：承租人 ${hand(f.lesseeName, 8)}（以下簡稱乙方）</p>
 <p>茲因停車位租賃事宜，雙方合意訂立本契約，約款如下，以資共同遵守：</p>
 <p>契約審閱期：本契約於中華民國 ${v(roc(f.reviewDate))} 經乙方攜回審閱 3 日（不得少於3日）。</p>
-<p>乙方簽名：${img(images.sigReview, "sig", "乙方審閱簽名")}</p>
+<p${gap}>乙方簽名：${handSig(images.sigReview, "乙方審閱簽名")}</p>
 
 <h2>第一條　租賃標的</h2>
 <ul>
@@ -433,12 +441,12 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {},
 <p>聯絡電話：${v(f.lessorPhone)}</p>
 </div>
 <div class="party">
-<p>立契約書人（乙方）：${v(f.lesseeName)}　簽名：${img(images.sigLessee, "sig", "乙方簽名")}</p>
-<p>身分證字號：${v(f.lesseeId)}</p>
-<p>戶籍住址：${v(f.lesseeAddr)}</p>
-<p>聯絡電話：${v(f.lesseePhone)}</p>
+<p${gap}>立契約書人（乙方）：${hand(f.lesseeName, 8)}　簽名：${handSig(images.sigLessee, "乙方簽名")}</p>
+<p${gap}>身分證字號：${hand(f.lesseeId, 14)}</p>
+<p${gap}>戶籍住址：${hand(f.lesseeAddr, 30)}</p>
+<p${gap}>聯絡電話：${hand(f.lesseePhone, 14)}</p>
 </div>
-<p>簽約日期：中華民國 ${v(roc(f.signDate))}</p>
+<p${gap}>簽約日期：中華民國 ${signDate}</p>
 ${auditHtml(f, audit)}
 </div>
 
@@ -447,12 +455,12 @@ ${auditHtml(f, audit)}
 <p>甲方（出租人）</p>
 <div class="idrow"><div>${img(images.idLessorFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLessorBack, "id", "身分證反面")}<br>反面</div></div>
 <p>乙方（承租人）</p>
-<div class="idrow"><div>${img(images.idLesseeFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLesseeBack, "id", "身分證反面")}<br>反面</div></div>
+${lesseeIds}
 </div>${attachmentHtml("車位權狀", images.deedLessor)}${attachmentHtml("甲方存摺封面", images.passbookLessor)}
 </div>`;
 }
 
 // 給 Apps Script 轉 PDF 的完整文件
-export function contractDocumentHtml(f: ContractFields, images: ContractImages, audit?: SignAudit): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm 16mm}body{margin:0}${CONTRACT_CSS}</style></head><body>${contractBodyHtml(f, images, audit)}</body></html>`;
+export function contractDocumentHtml(f: ContractFields, images: ContractImages, audit?: SignAudit, paper = false): string {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm 16mm}body{margin:0}${CONTRACT_CSS}</style></head><body>${contractBodyHtml(f, images, audit, paper)}</body></html>`;
 }
