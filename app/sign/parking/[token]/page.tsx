@@ -3,6 +3,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import { Card, F, Grid, PhotoInput, SignaturePad, inputCls } from "@/components/parking-sign";
 import {
   CONTRACT_CSS,
+  OPTIONAL_IMAGES,
   ROLE_IMAGE_KEYS,
   ROLE_LABEL,
   applyParty,
@@ -17,7 +18,7 @@ import {
   type SignRole,
 } from "@/lib/parking-contract";
 
-// 遠端簽署（公開頁，不需登入）：甲方或乙方憑專屬連結閱讀契約、填個資、簽名、拍身分證
+// 遠端簽署（公開頁，不需登入）：甲方或乙方憑專屬連結閱讀契約、填個資、簽名、上傳身分證（選填）
 type Data = {
   role: SignRole;
   status: string;
@@ -91,7 +92,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
           {role === "lessor" && data.status === "待簽署" && !data.expired && (
             <div className="mt-5 border-t border-gray-100 pt-4">
               <p className="text-sm font-semibold text-gray-700">乙方想簽紙本？</p>
-              <p className="text-sm text-gray-500 mt-1">下載已有您簽名的契約，印 2 份給乙方簽名、填寫資料並貼上身分證影本，雙方各留一份。</p>
+              <p className="text-sm text-gray-500 mt-1">下載已有您簽名的契約，印 2 份給乙方簽名、填寫資料（身分證影本可貼可不貼），雙方各留一份。</p>
               <a href={pdfLink + "?paper=1"} target="_blank" rel="noreferrer" className="inline-block mt-3 bg-blue-500 text-white rounded-lg px-5 py-2.5 text-sm font-medium">📄 下載 PDF</a>
               <p className="text-xs text-gray-400 mt-2">產生約需 10～30 秒，請在新分頁稍候。</p>
             </div>
@@ -105,11 +106,11 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
   const signName = askName ? (info.name || "").trim() : name;
   const preview = applyParty(askName ? { ...fields, lesseeName: signName } : fields, role, info);
   const needImages = ROLE_IMAGE_KEYS[role].filter(k => !data.uploaded.includes(k));
-  const idKeys = needImages.filter(k => k.startsWith("id")); // 這次要自己拍的身分證
+  const idKeys = needImages.filter(k => k.startsWith("id")); // 還沒上傳的身分證（選填）
   const missing = [
     ...(signName ? [] : ["姓名"]),
     ...validateParty(info),
-    ...needImages.filter(k => !images[k]).map(k => IMAGE_NAME[k]),
+    ...needImages.filter(k => !images[k] && !OPTIONAL_IMAGES.includes(k)).map(k => IMAGE_NAME[k]),
     ...(agree ? [] : ["勾選同意"]),
   ];
 
@@ -140,7 +141,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
       <style dangerouslySetInnerHTML={{ __html: CONTRACT_CSS }} />
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4 text-sm text-blue-900">
         {name && <b>{name} </b>}您好，這是 <b>{fields.spotAddress} {fields.spot}</b> 的停車位租賃契約，您是<b>{ROLE_LABEL[role]}</b>。
-        <br />請閱讀契約全文，填寫資料、簽名{idKeys.length > 0 && "並上傳身分證"}，於 <b>{data.expiresAt}</b> 前完成。
+        <br />請閱讀契約全文，填寫資料並簽名，於 <b>{data.expiresAt}</b> 前完成。
         {data.otherSignedAt && <><br /><span className="text-emerald-700">✓ 對方已於 {data.otherSignedAt} 簽署</span></>}
       </div>
 
@@ -188,27 +189,27 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
         <p className="text-xs text-gray-400 -mt-2">用手指或觸控筆在框內簽名，簽錯可按「清除重簽」。</p>
       </Card>
 
-      <Card title="④ 身分證照片">
+      <Card title="④ 身分證照片（選填）">
         {idKeys.length > 0 && (
           <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 mb-3 text-sm text-amber-900">
-            🔒 <b>照片會自動加上浮水印</b>，在您的手機上加好才上傳，僅作為本契約附件。
+            可以不上傳，直接送出簽署。<br />🔒 若上傳，<b>照片會自動加上浮水印</b>，在您的手機上加好才上傳，僅作為本契約附件。
             <span className="block mt-1">浮水印文字：「{photoWatermark(fields)}」</span>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
           {role === "lessee" ? (
             <>
-              <PhotoInput label="正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={photoWatermark(fields)} />
-              <PhotoInput label="反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={photoWatermark(fields)} />
+              <PhotoInput label="正面" optional value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={photoWatermark(fields)} />
+              <PhotoInput label="反面" optional value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={photoWatermark(fields)} />
             </>
           ) : (
             <>
               {data.uploaded.includes("idLessorFront")
                 ? <p className="text-sm text-emerald-600">✓ 正面已由承辦人上傳</p>
-                : <PhotoInput label="正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={photoWatermark(fields)} />}
+                : <PhotoInput label="正面" optional value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={photoWatermark(fields)} />}
               {data.uploaded.includes("idLessorBack")
                 ? <p className="text-sm text-emerald-600">✓ 反面已由承辦人上傳</p>
-                : <PhotoInput label="反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={photoWatermark(fields)} />}
+                : <PhotoInput label="反面" optional value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={photoWatermark(fields)} />}
             </>
           )}
         </div>

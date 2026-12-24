@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   PARTY_KEYS,
-  PRE_UPLOAD_KEYS,
+  OPTIONAL_IMAGES,
   ROLE_IMAGE_KEYS,
   applyParty,
   maskId,
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const clean: ContractImages = {};
     for (const k of ROLE_IMAGE_KEYS[role]) {
       const v = images?.[k];
-      if (!v && PRE_UPLOAD_KEYS.includes(k)) continue; // 可能建立時已上傳；真的缺少由 Apps Script 擋
+      if (!v && OPTIONAL_IMAGES.includes(k)) continue; // 身分證照片選填
       if (!v || !DATA_URL.test(v) || v.length > MAX_IMAGE) {
         return NextResponse.json({ ok: false, error: "簽名或證件照片不完整，請重新操作" }, { status: 400 });
       }

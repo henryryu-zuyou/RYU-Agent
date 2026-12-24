@@ -57,10 +57,10 @@ export const IMAGE_LABELS: Record<ContractImageKey, string> = {
   passbookLessor: "甲方存摺封面",
 };
 
-// 選填的影像：沒上傳也能簽約，契約不會出現該附件
-export const OPTIONAL_IMAGES: ContractImageKey[] = ["deedLessor", "passbookLessor"];
+// 選填的影像：沒上傳也能簽約，契約不會出現該附件（必填的只有簽名）
+export const OPTIONAL_IMAGES: ContractImageKey[] = ["idLessorFront", "idLessorBack", "idLesseeFront", "idLesseeBack", "deedLessor", "passbookLessor"];
 
-// 建立契約時可先上傳的甲方文件（都可留空；身分證沒先傳，就由甲方在簽署連結補拍）
+// 建立契約時可先上傳的甲方文件（都可留空；身分證沒先傳，甲方在簽署連結也能補）
 export const PRE_UPLOAD_KEYS: ContractImageKey[] = ["idLessorFront", "idLessorBack", "deedLessor", "passbookLessor"];
 
 // 這些欄位會存進「契約紀錄」，下次同一筆租約續約時自動帶入（不含身分證字號／戶籍地址等個資）
@@ -334,9 +334,14 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {},
   const handSig = (src: string | undefined, alt: string) => (paper && !src ? "＿".repeat(12) : img(src, "sig", alt));
   const gap = paper ? ' style="margin:20px 0"' : ""; // 手寫欄要留高一點
   const signDate = paper && !f.signDate ? "＿＿＿ 年 ＿＿ 月 ＿＿ 日" : v(roc(f.signDate));
+  // 身分證照片是選填：只列有上傳的那一方，雙方都沒有就不出現這一頁；紙本版留乙方黏貼欄（可不貼）
+  const idCell = (src: string | undefined, side: string) => `<div>${src ? `${img(src, "id", `身分證${side}`)}<br>${side}` : ""}</div>`;
+  const idBlock = (title: string, front?: string, back?: string) =>
+    front || back ? `<p>${title}</p>\n<div class="idrow">${idCell(front, "正面")}${idCell(back, "反面")}</div>\n` : "";
   const lesseeIds = paper && !images.idLesseeFront && !images.idLesseeBack
-    ? `<table border="1" cellspacing="0" cellpadding="0" width="640" style="border-collapse:collapse;width:640px"><tr>${["正面", "反面"].map(s => `<td width="320" height="200" align="center" valign="middle" style="width:320px;height:200px;color:#999;font-size:12px">身分證${s}影本黏貼處</td>`).join("")}</tr></table>`
-    : `<div class="idrow"><div>${img(images.idLesseeFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLesseeBack, "id", "身分證反面")}<br>反面</div></div>`;
+    ? `<p>乙方（承租人）</p>\n<table border="1" cellspacing="0" cellpadding="0" width="640" style="border-collapse:collapse;width:640px"><tr>${["正面", "反面"].map(s => `<td width="320" height="200" align="center" valign="middle" style="width:320px;height:200px;color:#999;font-size:12px">身分證${s}影本黏貼處（選填）</td>`).join("")}</tr></table>\n`
+    : idBlock("乙方（承租人）", images.idLesseeFront, images.idLesseeBack);
+  const ids = idBlock("甲方（出租人）", images.idLessorFront, images.idLessorBack) + lesseeIds;
   const { cycle, months, periods } = contractSummary(f);
   const pay =
     f.payMethod === "現金"
@@ -450,13 +455,7 @@ export function contractBodyHtml(f: ContractFields, images: ContractImages = {},
 ${auditHtml(f, audit)}
 </div>
 
-<div class="ids">
-<h2>立契約書人身分證影本</h2>
-<p>甲方（出租人）</p>
-<div class="idrow"><div>${img(images.idLessorFront, "id", "身分證正面")}<br>正面</div><div>${img(images.idLessorBack, "id", "身分證反面")}<br>反面</div></div>
-<p>乙方（承租人）</p>
-${lesseeIds}
-</div>${attachmentHtml("車位權狀", images.deedLessor)}${attachmentHtml("甲方存摺封面", images.passbookLessor)}
+${ids ? `<div class="ids">\n<h2>立契約書人身分證影本</h2>\n${ids}</div>` : ""}${attachmentHtml("車位權狀", images.deedLessor)}${attachmentHtml("甲方存摺封面", images.passbookLessor)}
 </div>`;
 }
 

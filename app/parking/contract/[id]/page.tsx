@@ -179,7 +179,7 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
     return (
       <Shell id={id}>
         <style dangerouslySetInnerHTML={{ __html: CONTRACT_CSS }} />
-        <p className="text-sm text-gray-600 mb-3">請雙方閱讀契約內容，於下方簽名並拍攝身分證。</p>
+        <p className="text-sm text-gray-600 mb-3">請雙方閱讀契約內容，於下方簽名；身分證照片選填。</p>
         <div className="bg-white border border-gray-200 rounded-xl p-5 mb-5 max-h-[55vh] overflow-y-auto">
           <div dangerouslySetInnerHTML={{ __html: contractBodyHtml(fields, images) }} />
         </div>
@@ -196,16 +196,16 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
           <SignaturePad label="審閱簽名（契約開頭「乙方簽名」）" value={images.sigReview} onChange={v => setImage("sigReview", v)} />
           <SignaturePad label="立契約書人簽名" value={images.sigLessee} onChange={v => setImage("sigLessee", v)} />
           <div className="grid grid-cols-2 gap-3">
-            <PhotoInput label="身分證正面" value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={wm} onRaw={f => setRaw("idLesseeFront", f)} />
-            <PhotoInput label="身分證反面" value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={wm} onRaw={f => setRaw("idLesseeBack", f)} />
+            <PhotoInput label="身分證正面" optional value={images.idLesseeFront} onChange={v => setImage("idLesseeFront", v)} watermark={wm} onRaw={f => setRaw("idLesseeFront", f)} />
+            <PhotoInput label="身分證反面" optional value={images.idLesseeBack} onChange={v => setImage("idLesseeBack", v)} watermark={wm} onRaw={f => setRaw("idLesseeBack", f)} />
           </div>
         </Card>
 
         <Card title="甲方（出租人）">
           <SignaturePad label="立契約書人簽名" value={images.sigLessor} onChange={v => setImage("sigLessor", v)} />
           <div className="grid grid-cols-2 gap-3">
-            <PhotoInput label="身分證正面" value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={wm} onRaw={f => setRaw("idLessorFront", f)} />
-            <PhotoInput label="身分證反面" value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={wm} onRaw={f => setRaw("idLessorBack", f)} />
+            <PhotoInput label="身分證正面" optional value={images.idLessorFront} onChange={v => setImage("idLessorFront", v)} watermark={wm} onRaw={f => setRaw("idLessorFront", f)} />
+            <PhotoInput label="身分證反面" optional value={images.idLessorBack} onChange={v => setImage("idLessorBack", v)} watermark={wm} onRaw={f => setRaw("idLessorBack", f)} />
           </div>
         </Card>
 
@@ -313,7 +313,7 @@ export default function ContractPage({ params }: { params: Promise<{ id: string 
           <PhotoInput label="存摺封面" optional value={images.passbookLessor} onChange={v => setImage("passbookLessor", v)} watermark={wm} onRaw={f => setRaw("passbookLessor", f)} />
         </div>
         <ul className="text-xs text-gray-500 mt-2 list-disc pl-4 space-y-0.5">
-          <li>身分證先上傳，甲方簽署時就不用再拍。</li>
+          <li>文件都是選填，沒上傳也能簽約。身分證先上傳，甲方簽署時就不用再拍。</li>
           <li>權狀、存摺會給乙方在簽署時確認，並附在契約 PDF 最後；產生遠端連結後不能再補。</li>
         </ul>
       </Card>

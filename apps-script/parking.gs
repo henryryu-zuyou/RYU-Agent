@@ -460,9 +460,9 @@ function submitRemote_(req) {
   const imgs = req.images || {};
   const folder = DriveApp.getFolderById(o.folderId);
   const files = parse_(o.files, {});
-  // 建立連結時已先上傳的（甲方身分證）不用再交
+  // 建立連結時已先上傳的（甲方身分證）不用再交；身分證照片選填，沒交就略過（簽名必填）
   const need = {};
-  Object.keys(ROLE_IMAGES[role]).forEach(k => { if (!files[k]) need[k] = ROLE_IMAGES[role][k]; });
+  Object.keys(ROLE_IMAGES[role]).forEach(k => { if (!files[k] && (imgs[k] || !/^id/.test(k))) need[k] = ROLE_IMAGES[role][k]; });
   Object.keys(need).forEach(k => {
     const m = /^data:(image\/(png|jpeg));base64,(.+)$/.exec(imgs[k] || '');
     if (!m) throw new Error('缺少' + need[k]);

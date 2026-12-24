@@ -29,7 +29,9 @@ export async function POST(req: NextRequest) {
     const clean: ContractImages = {};
     for (const k of Object.keys(IMAGE_LABELS) as ContractImageKey[]) {
       const v = images?.[k];
-      if (v && DATA_URL.test(v)) clean[k] = v;
+      if (!v) continue;
+      if (!DATA_URL.test(v)) return NextResponse.json({ ok: false, error: `${IMAGE_LABELS[k]}格式不正確，請重新上傳` }, { status: 400 });
+      clean[k] = v;
     }
     const missing = validateContract(fields, clean);
     if (missing.length) return NextResponse.json({ ok: false, error: "還缺：" + missing.join("、") }, { status: 400 });

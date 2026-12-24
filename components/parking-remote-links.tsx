@@ -25,7 +25,7 @@ export function signUrl(token: string) {
 }
 
 function message(name: string, role: string, spot: string, url: string, expiresAt: string) {
-  return `【停車位租賃契約線上簽署】\n${name ? name + " " : ""}您好，這是車位 ${spot} 的租賃契約（您是${role}）。\n請點連結閱讀契約、填寫資料、簽名並上傳身分證，${expiresAt} 前有效：\n${url}`;
+  return `【停車位租賃契約線上簽署】\n${name ? name + " " : ""}您好，這是車位 ${spot} 的租賃契約（您是${role}）。\n請點連結閱讀契約、填寫資料並簽名，${expiresAt} 前有效：\n${url}`;
 }
 
 export function RemoteLinks({ rec, compact }: { rec: RemoteRec; compact?: boolean }) {
