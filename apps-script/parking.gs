@@ -307,8 +307,8 @@ const PRE_IMAGES = {
   idLessorFront: '甲方身分證正面', idLessorBack: '甲方身分證反面',
   deedLessor: '車位權狀', passbookLessor: '甲方存摺封面',
 };
-// 簽署時要給雙方確認的附件（身分證不給對方看）
-const SHARED_ATTACHMENTS = ['deedLessor', 'passbookLessor'];
+// 簽署時要給雙方確認的附件
+const SHARED_ATTACHMENTS = ['idLessorFront', 'idLessorBack', 'deedLessor', 'passbookLessor'];
 
 function createRemote_(r) {
   if (!r.leaseId || !r.fields || !r.lessorToken || !r.lesseeToken) throw new Error('遠端簽署資料不完整');
@@ -405,7 +405,7 @@ function getRemote_(req) {
   };
   delete out.remote.lessorToken;
   delete out.remote.lesseeToken;
-  // 簽署人開連結：附上權狀、存摺供確認（只在待簽署且未過期時）
+  // 簽署人開連結：附上甲方先上傳的文件供確認（只在待簽署且未過期時）
   if (found.role && o.status === '待簽署' && !(o.expiresAt && today_() > o.expiresAt)) {
     const pre = parse_(o.files, {});
     out.uploaded = Object.keys(PRE_IMAGES).filter(k => pre[k]);

@@ -14,7 +14,7 @@ import { callParkingScript } from "@/lib/parking-server";
 import { TOKEN_RE, finalizeRemote, type RemoteData } from "@/lib/parking-remote-server";
 
 // 遠端簽署（公開，不需登入）：憑連結裡的隨機權杖讀取契約、送出簽名與身分證。
-// 權杖 192 位元亂數，猜不到；對方的身分證字號在預覽時遮罩，對方的簽名與身分證影像一律不回傳（權狀、存摺例外：要給雙方確認）。
+// 權杖 192 位元亂數，猜不到；對方的身分證字號在預覽時遮罩，對方簽署時交的簽名與身分證影像一律不回傳；建立連結時先上傳的甲方文件會給雙方確認。
 export const maxDuration = 60;
 
 const DATA_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;

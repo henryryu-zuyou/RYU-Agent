@@ -29,7 +29,7 @@ type Data = {
   fields: ContractFields;
   myInfo: PartyInfo;
   audit: SignAudit;
-  attachments: ContractImages; // 權狀、存摺（管理端建立連結時上傳）
+  attachments: ContractImages; // 甲方身分證、權狀、存摺（管理端建立連結時上傳）
   uploaded: ContractImageKey[]; // 管理端已先上傳的文件，不用再拍
 };
 
@@ -96,6 +96,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
   const signName = askName ? (info.name || "").trim() : name;
   const preview = applyParty(askName ? { ...fields, lesseeName: signName } : fields, role, info);
   const needImages = ROLE_IMAGE_KEYS[role].filter(k => !data.uploaded.includes(k));
+  const idKeys = needImages.filter(k => k.startsWith("id")); // 這次要自己拍的身分證
   const missing = [
     ...(signName ? [] : ["姓名"]),
     ...validateParty(info),
@@ -130,7 +131,7 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
       <style dangerouslySetInnerHTML={{ __html: CONTRACT_CSS }} />
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4 text-sm text-blue-900">
         {name && <b>{name} </b>}您好，這是 <b>{fields.spotAddress} {fields.spot}</b> 的停車位租賃契約，您是<b>{ROLE_LABEL[role]}</b>。
-        <br />請閱讀契約全文，填寫資料、簽名{needImages.some(k => k.startsWith("id")) && "並上傳身分證"}，於 <b>{data.expiresAt}</b> 前完成。
+        <br />請閱讀契約全文，填寫資料、簽名{idKeys.length > 0 && "並上傳身分證"}，於 <b>{data.expiresAt}</b> 前完成。
         {data.otherSignedAt && <><br /><span className="text-emerald-700">✓ 對方已於 {data.otherSignedAt} 簽署</span></>}
       </div>
 
@@ -179,6 +180,12 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
       </Card>
 
       <Card title="④ 身分證照片">
+        {idKeys.length > 0 && (
+          <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 mb-3 text-sm text-amber-900">
+            🔒 <b>照片會自動加上浮水印</b>，在您的手機上加好才上傳，僅作為本契約附件。
+            <span className="block mt-1">浮水印文字：「{photoWatermark(fields)}」</span>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           {role === "lessee" ? (
             <>
@@ -196,7 +203,19 @@ export default function RemoteSignPage({ params }: { params: Promise<{ token: st
             </>
           )}
         </div>
-        <p className="text-xs text-gray-500 mt-2">照片會在您的手機上先加上浮水印再上傳，僅作為本契約附件。</p>
+        {idKeys.some(k => images[k]) && (
+          <div className="mt-4 border-t border-gray-100 pt-3">
+            <p className="text-sm font-semibold text-gray-700 mb-2">預覽：實際送出的照片（已加浮水印）</p>
+            {idKeys.map(k => images[k] && (
+              <figure key={k} className="mb-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={images[k]} alt={IMAGE_NAME[k] + "預覽"} className="w-full max-w-md border border-gray-200 rounded-lg" />
+                <figcaption className="text-xs text-gray-500 mt-1">{IMAGE_NAME[k]}</figcaption>
+              </figure>
+            ))}
+            <p className="text-xs text-gray-400">看不清楚的話，點上方照片可以重拍。</p>
+          </div>
+        )}
       </Card>
 
       <label className="flex items-start gap-2 bg-white border border-gray-200 rounded-xl p-4 mb-4 text-sm text-gray-700">

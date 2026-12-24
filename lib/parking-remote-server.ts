@@ -32,7 +32,7 @@ export type RemoteData = {
   lesseeInfo: PartyInfo | null;
   audit: SignAudit;
   images?: ContractImages;
-  attachments?: ContractImages; // 權狀、存摺，只在待簽署且未過期時回傳給簽署人
+  attachments?: ContractImages; // 甲方先上傳的文件，只在待簽署且未過期時回傳給簽署人
   uploaded?: string[]; // 建立時已先上傳的文件 key
 };
 
